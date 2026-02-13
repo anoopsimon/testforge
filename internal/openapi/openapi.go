@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -264,11 +265,11 @@ func normalize(raw []byte) (*openapi3.T, string, error) {
 	}
 
 	if swagger, ok := probe["swagger"].(string); ok && swagger == "2.0" {
-		var doc2 openapi2.T
-		if err := yaml.Unmarshal(raw, &doc2); err != nil {
+		doc2, err := parseSwagger2(raw)
+		if err != nil {
 			return nil, "", &Error{Code: ErrCodeInvalidSpec, Message: fmt.Sprintf("invalid swagger 2.0 doc: %v", err)}
 		}
-		doc3, err := openapi2conv.ToV3(&doc2)
+		doc3, err := openapi2conv.ToV3(doc2)
 		if err != nil {
 			return nil, "", &Error{Code: ErrCodeInvalidSpec, Message: fmt.Sprintf("failed swagger2 conversion: %v", err)}
 		}
@@ -309,4 +310,52 @@ func xmlOnly(content openapi3.Content) bool {
 func specID(raw []byte) string {
 	h := sha256.Sum256(raw)
 	return hex.EncodeToString(h[:8])
+}
+
+func parseSwagger2(raw []byte) (*openapi2.T, error) {
+	// Swagger 2.0 JSON should decode through openapi2.T's custom JSON unmarshaler.
+	var doc2 openapi2.T
+	if err := json.Unmarshal(raw, &doc2); err == nil {
+		return &doc2, nil
+	}
+
+	// For YAML inputs, decode to generic structure then re-encode as JSON.
+	var generic any
+	if err := yaml.Unmarshal(raw, &generic); err != nil {
+		return nil, err
+	}
+	jsonReady := normalizeYAML(generic)
+	b, err := json.Marshal(jsonReady)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &doc2); err != nil {
+		return nil, err
+	}
+	return &doc2, nil
+}
+
+func normalizeYAML(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, val := range x {
+			out[k] = normalizeYAML(val)
+		}
+		return out
+	case map[any]any:
+		out := make(map[string]any, len(x))
+		for k, val := range x {
+			out[fmt.Sprint(k)] = normalizeYAML(val)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, val := range x {
+			out[i] = normalizeYAML(val)
+		}
+		return out
+	default:
+		return v
+	}
 }
