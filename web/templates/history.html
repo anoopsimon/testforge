@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TestForge History</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+  <div class="max-w-6xl mx-auto px-6 py-10">
+    <header class="mb-8">
+      <h1 class="text-3xl font-semibold">Generation History</h1>
+      <div class="mt-4 flex gap-4 text-sm">
+        <a class="text-blue-700 hover:underline" href="/">Home</a>
+      </div>
+    </header>
+
+    {{if .Error}}
+    <div class="mb-6 rounded border border-amber-200 bg-amber-50 p-4 text-amber-900">{{.Error}}</div>
+    {{end}}
+
+    <div class="overflow-x-auto rounded border bg-white shadow-sm">
+      <table class="min-w-full text-sm">
+        <thead class="bg-slate-100 text-left">
+          <tr>
+            <th class="p-3">Job ID</th>
+            <th class="p-3">Spec ID</th>
+            <th class="p-3">Operation</th>
+            <th class="p-3">Count</th>
+            <th class="p-3">Seed</th>
+            <th class="p-3">Created</th>
+            <th class="p-3">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Jobs}}
+          <tr class="border-t">
+            <td class="p-3 font-mono text-xs">{{.ID}}</td>
+            <td class="p-3 font-mono text-xs">{{.SpecID}}</td>
+            <td class="p-3 text-xs">{{.OperationID}} <span class="text-slate-500">{{.Method}} {{.Path}}</span></td>
+            <td class="p-3 text-xs">{{.Count}}</td>
+            <td class="p-3 text-xs">{{.Seed}}</td>
+            <td class="p-3 text-xs">{{.CreatedAt}}</td>
+            <td class="p-3">
+              <a class="mr-3 text-blue-700 hover:underline text-xs" href="/history/job?jobId={{.ID}}">View</a>
+              <form method="post" action="/history/delete" class="inline">
+                <input type="hidden" name="jobId" value="{{.ID}}" />
+                <button class="text-red-700 hover:underline text-xs" type="submit">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

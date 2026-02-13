@@ -1,0 +1,312 @@
+package openapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/getkin/kin-openapi/openapi2"
+	"github.com/getkin/kin-openapi/openapi2conv"
+	"github.com/getkin/kin-openapi/openapi3"
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	ErrCodeSpecNotFound          = "SPEC_NOT_FOUND"
+	ErrCodeOperationNotFound     = "OPERATION_NOT_FOUND"
+	ErrCodeUnsupportedContent    = "UNSUPPORTED_CONTENT_TYPE"
+	ErrCodeInvalidSpec           = "INVALID_SPEC"
+	ErrCodeMissingRequestBody    = "MISSING_REQUEST_BODY"
+	ErrCodeUnsupportedSpecFormat = "UNSUPPORTED_SPEC_FORMAT"
+)
+
+type Error struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *Error) Error() string {
+	return e.Message
+}
+
+func IsCode(err error, code string) bool {
+	var oe *Error
+	if errors.As(err, &oe) {
+		return oe.Code == code
+	}
+	return false
+}
+
+type Spec struct {
+	ID         string      `json:"id"`
+	Name       string      `json:"name"`
+	Version    string      `json:"version"`
+	Title      string      `json:"title"`
+	Raw        []byte      `json:"-"`
+	Doc        *openapi3.T `json:"-"`
+	Operations []Operation `json:"operations"`
+	CreatedAt  time.Time   `json:"createdAt"`
+}
+
+type Operation struct {
+	OperationID  string   `json:"operationId"`
+	Method       string   `json:"method"`
+	Path         string   `json:"path"`
+	ContentTypes []string `json:"contentTypes"`
+	HasJSONBody  bool     `json:"hasJsonBody"`
+}
+
+type cachedSpec struct {
+	spec      *Spec
+	expiresAt time.Time
+}
+
+type Manager struct {
+	mu   sync.RWMutex
+	ttl  time.Duration
+	spec map[string]*cachedSpec
+}
+
+func NewManager(ttl time.Duration) *Manager {
+	return &Manager{ttl: ttl, spec: make(map[string]*cachedSpec)}
+}
+
+func (m *Manager) PutFromBytes(name string, raw []byte) (*Spec, error) {
+	doc, version, err := normalize(raw)
+	if err != nil {
+		return nil, err
+	}
+	if err := doc.Validate(context.Background()); err != nil {
+		return nil, &Error{Code: ErrCodeInvalidSpec, Message: fmt.Sprintf("spec validation failed: %v", err)}
+	}
+
+	id := specID(raw)
+	sp := &Spec{
+		ID:         id,
+		Name:       strings.TrimSpace(name),
+		Version:    version,
+		Title:      doc.Info.Title,
+		Raw:        append([]byte(nil), raw...),
+		Doc:        doc,
+		Operations: listOperations(doc),
+		CreatedAt:  time.Now().UTC(),
+	}
+	if sp.Name == "" {
+		sp.Name = sp.Title
+	}
+	if sp.Name == "" {
+		sp.Name = "Imported Spec"
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.spec[id] = &cachedSpec{spec: sp, expiresAt: time.Now().Add(m.ttl)}
+	return sp, nil
+}
+
+func (m *Manager) Get(id string) (*Spec, bool) {
+	m.mu.RLock()
+	entry, ok := m.spec[id]
+	m.mu.RUnlock()
+	if !ok {
+		return nil, false
+	}
+	if time.Now().After(entry.expiresAt) {
+		m.mu.Lock()
+		delete(m.spec, id)
+		m.mu.Unlock()
+		return nil, false
+	}
+	return entry.spec, true
+}
+
+func (m *Manager) ResolveRequestSchema(specID, operationID, method, path, contentType string) (*Spec, *Operation, *openapi3.SchemaRef, error) {
+	sp, ok := m.Get(specID)
+	if !ok {
+		return nil, nil, nil, &Error{Code: ErrCodeSpecNotFound, Message: "spec not found or expired"}
+	}
+
+	opMeta, op, err := findOperation(sp, operationID, method, path)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if op.RequestBody == nil || op.RequestBody.Value == nil {
+		return sp, &opMeta, nil, &Error{Code: ErrCodeMissingRequestBody, Message: "operation has no request body"}
+	}
+
+	content := op.RequestBody.Value.Content
+	if len(content) == 0 {
+		return sp, &opMeta, nil, &Error{Code: ErrCodeMissingRequestBody, Message: "request body has no content"}
+	}
+	if contentType == "" {
+		contentType = "application/json"
+	}
+
+	media, ok := content[contentType]
+	if !ok {
+		if xmlOnly(content) {
+			return sp, &opMeta, nil, &Error{Code: ErrCodeUnsupportedContent, Message: "UNSUPPORTED_CONTENT_TYPE"}
+		}
+		if mediaJSON, ok := content["application/json"]; ok {
+			return sp, &opMeta, mediaJSON.Schema, nil
+		}
+		return sp, &opMeta, nil, &Error{Code: ErrCodeUnsupportedContent, Message: "UNSUPPORTED_CONTENT_TYPE"}
+	}
+
+	if !strings.EqualFold(contentType, "application/json") {
+		return sp, &opMeta, nil, &Error{Code: ErrCodeUnsupportedContent, Message: "UNSUPPORTED_CONTENT_TYPE"}
+	}
+	if media.Schema == nil {
+		return sp, &opMeta, nil, &Error{Code: ErrCodeMissingRequestBody, Message: "json request schema not found"}
+	}
+	return sp, &opMeta, media.Schema, nil
+}
+
+func findOperation(sp *Spec, operationID, method, path string) (Operation, *openapi3.Operation, error) {
+	if operationID != "" {
+		for _, op := range sp.Operations {
+			if op.OperationID == operationID {
+				found := operationFor(sp.Doc, op.Path, op.Method)
+				if found != nil {
+					return op, found, nil
+				}
+			}
+		}
+	}
+	if method != "" && path != "" {
+		method = strings.ToUpper(method)
+		for _, op := range sp.Operations {
+			if strings.EqualFold(op.Method, method) && op.Path == path {
+				found := operationFor(sp.Doc, op.Path, op.Method)
+				if found != nil {
+					return op, found, nil
+				}
+			}
+		}
+	}
+	return Operation{}, nil, &Error{Code: ErrCodeOperationNotFound, Message: "operation not found"}
+}
+
+func operationFor(doc *openapi3.T, path, method string) *openapi3.Operation {
+	item := doc.Paths.Find(path)
+	if item == nil {
+		return nil
+	}
+	switch strings.ToUpper(method) {
+	case "GET":
+		return item.Get
+	case "POST":
+		return item.Post
+	case "PUT":
+		return item.Put
+	case "PATCH":
+		return item.Patch
+	case "DELETE":
+		return item.Delete
+	case "HEAD":
+		return item.Head
+	case "OPTIONS":
+		return item.Options
+	case "TRACE":
+		return item.Trace
+	default:
+		return nil
+	}
+}
+
+func listOperations(doc *openapi3.T) []Operation {
+	ops := make([]Operation, 0)
+	for path, pathItem := range doc.Paths.Map() {
+		appendOp := func(method string, op *openapi3.Operation) {
+			if op == nil {
+				return
+			}
+			contentTypes := make([]string, 0)
+			hasJSON := false
+			if op.RequestBody != nil && op.RequestBody.Value != nil {
+				for ct := range op.RequestBody.Value.Content {
+					contentTypes = append(contentTypes, ct)
+					if strings.EqualFold(ct, "application/json") {
+						hasJSON = true
+					}
+				}
+			}
+			ops = append(ops, Operation{
+				OperationID:  op.OperationID,
+				Method:       strings.ToUpper(method),
+				Path:         path,
+				ContentTypes: contentTypes,
+				HasJSONBody:  hasJSON,
+			})
+		}
+
+		appendOp("GET", pathItem.Get)
+		appendOp("POST", pathItem.Post)
+		appendOp("PUT", pathItem.Put)
+		appendOp("PATCH", pathItem.Patch)
+		appendOp("DELETE", pathItem.Delete)
+		appendOp("HEAD", pathItem.Head)
+		appendOp("OPTIONS", pathItem.Options)
+		appendOp("TRACE", pathItem.Trace)
+	}
+	return ops
+}
+
+func normalize(raw []byte) (*openapi3.T, string, error) {
+	var probe map[string]any
+	if err := yaml.Unmarshal(raw, &probe); err != nil {
+		return nil, "", &Error{Code: ErrCodeInvalidSpec, Message: fmt.Sprintf("invalid yaml/json: %v", err)}
+	}
+
+	if swagger, ok := probe["swagger"].(string); ok && swagger == "2.0" {
+		var doc2 openapi2.T
+		if err := yaml.Unmarshal(raw, &doc2); err != nil {
+			return nil, "", &Error{Code: ErrCodeInvalidSpec, Message: fmt.Sprintf("invalid swagger 2.0 doc: %v", err)}
+		}
+		doc3, err := openapi2conv.ToV3(&doc2)
+		if err != nil {
+			return nil, "", &Error{Code: ErrCodeInvalidSpec, Message: fmt.Sprintf("failed swagger2 conversion: %v", err)}
+		}
+		return doc3, "swagger-2.0", nil
+	}
+
+	if _, ok := probe["openapi"]; ok {
+		loader := openapi3.NewLoader()
+		doc3, err := loader.LoadFromData(raw)
+		if err != nil {
+			return nil, "", &Error{Code: ErrCodeInvalidSpec, Message: fmt.Sprintf("invalid openapi 3 spec: %v", err)}
+		}
+		version := "openapi-3"
+		if v, ok := probe["openapi"].(string); ok {
+			version = v
+		}
+		return doc3, version, nil
+	}
+
+	return nil, "", &Error{Code: ErrCodeUnsupportedSpecFormat, Message: "spec must contain openapi or swagger: 2.0"}
+}
+
+func xmlOnly(content openapi3.Content) bool {
+	if len(content) == 0 {
+		return false
+	}
+	for ct := range content {
+		if strings.EqualFold(ct, "application/json") {
+			return false
+		}
+		if !strings.Contains(strings.ToLower(ct), "xml") {
+			return false
+		}
+	}
+	return true
+}
+
+func specID(raw []byte) string {
+	h := sha256.Sum256(raw)
+	return hex.EncodeToString(h[:8])
+}

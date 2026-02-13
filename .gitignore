@@ -1,0 +1,15 @@
+# Build artifacts
+bin/
+*.test
+*.out
+
+# Runtime data
+data/*.db
+data/*.db-*
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TestForge Operations</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+  <div class="max-w-6xl mx-auto px-6 py-10">
+    <header class="mb-8">
+      <h1 class="text-3xl font-semibold">Operation Selector</h1>
+      <p class="text-slate-600 mt-2">Spec: <span class="font-medium">{{.DisplayName}}</span> <span class="text-xs">({{.Version}})</span></p>
+      <div class="mt-4 flex gap-4 text-sm">
+        <a class="text-blue-700 hover:underline" href="/">Home</a>
+        <a class="text-blue-700 hover:underline" href="/history">History</a>
+      </div>
+    </header>
+
+    {{if .Error}}
+    <div class="mb-6 rounded border border-red-200 bg-red-50 p-4 text-red-800">{{.Error}}</div>
+    {{end}}
+
+    {{if not .HasJSONOps}}
+    <div class="mb-6 rounded border border-amber-200 bg-amber-50 p-4 text-amber-900">No operations with <code>application/json</code> request body were found.</div>
+    {{end}}
+
+    <div class="overflow-x-auto rounded border bg-white shadow-sm">
+      <table class="min-w-full text-sm">
+        <thead class="bg-slate-100 text-left">
+          <tr>
+            <th class="p-3">Method</th>
+            <th class="p-3">Path</th>
+            <th class="p-3">Operation ID</th>
+            <th class="p-3">Content Types</th>
+            <th class="p-3">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Operations}}
+          <tr class="border-t align-top">
+            <td class="p-3 font-mono text-xs">{{.Method}}</td>
+            <td class="p-3 font-mono text-xs">{{.Path}}</td>
+            <td class="p-3 text-xs">{{.OperationID}}</td>
+            <td class="p-3 text-xs">{{range .ContentTypes}}<span class="inline-block mr-2">{{.}}</span>{{end}}</td>
+            <td class="p-3">
+              {{if .HasJSONBody}}
+              <a class="rounded bg-slate-900 px-3 py-1.5 text-xs text-white" href="/generate?specId={{$.SpecID}}&operationId={{.OperationID}}&method={{.Method}}&path={{.Path}}">Generate</a>
+              {{else}}
+              <span class="text-xs text-slate-500">JSON unsupported</span>
+              {{end}}
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

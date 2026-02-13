@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TestForge</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+  <div class="max-w-5xl mx-auto px-6 py-10">
+    <header class="mb-10">
+      <h1 class="text-4xl font-semibold tracking-tight">TestForge</h1>
+      <p class="mt-2 text-slate-600">Deterministic, schema-driven API payload generation for testing workflows.</p>
+      <div class="mt-4 flex gap-4 text-sm">
+        <a class="text-blue-700 hover:underline" href="/">Home</a>
+        <a class="text-blue-700 hover:underline" href="/history">History</a>
+      </div>
+    </header>
+
+    {{if .Error}}
+    <div class="mb-6 rounded border border-red-200 bg-red-50 p-4 text-red-800">{{.Error}}</div>
+    {{end}}
+
+    <section class="grid md:grid-cols-3 gap-6">
+      <article class="rounded-lg border bg-white p-5 shadow-sm">
+        <h2 class="text-lg font-semibold mb-3">Upload Spec</h2>
+        <form method="post" action="/import/upload" enctype="multipart/form-data" class="space-y-3">
+          <input type="file" name="specFile" accept=".yaml,.yml,.json" class="block w-full text-sm" required />
+          <button class="w-full rounded bg-slate-900 px-3 py-2 text-white">Import File</button>
+        </form>
+      </article>
+
+      <article class="rounded-lg border bg-white p-5 shadow-sm">
+        <h2 class="text-lg font-semibold mb-3">Paste Spec</h2>
+        <form method="post" action="/import/paste" class="space-y-3">
+          <input type="text" name="name" placeholder="Name (optional)" class="w-full rounded border p-2 text-sm" />
+          <textarea name="specText" rows="6" placeholder="Paste OpenAPI/Swagger YAML or JSON" class="w-full rounded border p-2 text-sm" required></textarea>
+          <button class="w-full rounded bg-slate-900 px-3 py-2 text-white">Import Text</button>
+        </form>
+      </article>
+
+      <article class="rounded-lg border bg-white p-5 shadow-sm">
+        <h2 class="text-lg font-semibold mb-3">Import from URL</h2>
+        <form method="post" action="/import/url" class="space-y-3">
+          <input type="text" name="name" placeholder="Name (optional)" class="w-full rounded border p-2 text-sm" />
+          <input type="url" name="specURL" placeholder="https://example.com/openapi.yaml" class="w-full rounded border p-2 text-sm" required />
+          <button class="w-full rounded bg-slate-900 px-3 py-2 text-white">Import URL</button>
+        </form>
+      </article>
+    </section>
+
+    <footer class="mt-10 text-xs text-slate-500">
+      <p>Supported: Swagger 2.0, OpenAPI 3.0.x, OpenAPI 3.1.x</p>
+      <p class="mt-1">Persistence: {{if .PersistenceEnabled}}Enabled{{else}}Disabled (set ENABLE_PERSISTENCE=true){{end}}</p>
+    </footer>
+  </div>
+</body>
+</html>

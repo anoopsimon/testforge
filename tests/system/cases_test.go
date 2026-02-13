@@ -1,0 +1,59 @@
+//go:build system
+
+package system_test
+
+import "path/filepath"
+
+type specCase struct {
+	Name          string
+	File          string
+	OperationID   string
+	Method        string
+	Path          string
+	XMLOnlyOpID   string
+	OverridePath  string
+	OverrideValue string
+	ExpectedCount int
+	Seed          int64
+}
+
+func systemSpecCases() []specCase {
+	return []specCase{
+		{
+			Name:          "openapi-3.0",
+			File:          filepath.Join("samples", "customer-api.yaml"),
+			OperationID:   "createCustomer",
+			Method:        "POST",
+			Path:          "/v1/customers",
+			XMLOnlyOpID:   "createXml",
+			OverridePath:  "$.userId",
+			OverrideValue: "system-user-30",
+			ExpectedCount: 5,
+			Seed:          12345,
+		},
+		{
+			Name:          "openapi-3.1",
+			File:          filepath.Join("samples", "customer-api-3.1.yaml"),
+			OperationID:   "createCustomer",
+			Method:        "POST",
+			Path:          "/v1/customers",
+			XMLOnlyOpID:   "createXml",
+			OverridePath:  "$.userId",
+			OverrideValue: "system-user-31",
+			ExpectedCount: 5,
+			Seed:          22345,
+		},
+		{
+			Name:          "swagger-2.0",
+			File:          filepath.Join("samples", "customer-api-swagger2.yaml"),
+			OperationID:   "createCustomer",
+			Method:        "POST",
+			Path:          "/v1/customers",
+			XMLOnlyOpID:   "createXml",
+			OverridePath:  "$.userId",
+			OverrideValue: "system-user-20",
+			ExpectedCount: 5,
+			Seed:          32345,
+		},
+	}
+}

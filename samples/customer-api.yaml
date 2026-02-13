@@ -1,0 +1,84 @@
+openapi: 3.0.3
+info:
+  title: Customer API
+  version: 1.0.0
+paths:
+  /v1/customers:
+    post:
+      operationId: createCustomer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, firstName, lastName, email, amount, currency]
+              properties:
+                userId:
+                  type: string
+                  format: uuid
+                firstName:
+                  type: string
+                  minLength: 2
+                lastName:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                mobile:
+                  type: string
+                street:
+                  type: string
+                suburb:
+                  type: string
+                postcode:
+                  type: string
+                state:
+                  type: string
+                amount:
+                  type: number
+                  minimum: 1
+                  maximum: 10000
+                currency:
+                  type: string
+                  enum: [AUD, NZD]
+                payment:
+                  oneOf:
+                    - type: object
+                      required: [cardNumber]
+                      properties:
+                        cardNumber:
+                          type: string
+                    - type: object
+                      required: [bsb, accountNumber]
+                      properties:
+                        bsb:
+                          type: string
+                          pattern: '^[0-9]{6}$'
+                        accountNumber:
+                          type: string
+                tags:
+                  type: array
+                  minItems: 1
+                  maxItems: 2
+                  items:
+                    type: string
+                    enum: [gold, silver, bronze]
+      responses:
+        '201':
+          description: created
+  /v1/xml-only:
+    post:
+      operationId: createXml
+      requestBody:
+        required: true
+        content:
+          application/xml:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+      responses:
+        '201':
+          description: created

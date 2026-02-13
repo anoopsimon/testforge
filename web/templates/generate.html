@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TestForge Generator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+  <div class="max-w-6xl mx-auto px-6 py-10">
+    <header class="mb-8">
+      <h1 class="text-3xl font-semibold">Payload Generator</h1>
+      <p class="text-slate-600 mt-2 font-mono text-xs">{{.Operation.Method}} {{.Operation.Path}} ({{.Operation.OperationID}})</p>
+      <div class="mt-4 flex gap-4 text-sm">
+        <a class="text-blue-700 hover:underline" href="/">Home</a>
+        <a class="text-blue-700 hover:underline" href="/operations?specId={{.SpecID}}">Back to Operations</a>
+        <a class="text-blue-700 hover:underline" href="/history">History</a>
+      </div>
+    </header>
+
+    {{if .Error}}
+    <div class="mb-6 rounded border border-red-200 bg-red-50 p-4 text-red-800">{{.Error}}</div>
+    {{end}}
+
+    {{if .SavedJobID}}
+    <div class="mb-6 rounded border border-emerald-200 bg-emerald-50 p-4 text-emerald-800">Saved generation job: <span class="font-mono text-xs">{{.SavedJobID}}</span></div>
+    {{end}}
+
+    <section class="rounded-lg border bg-white p-6 shadow-sm">
+      <form method="post" action="/generate" class="space-y-4">
+        <input type="hidden" name="specId" value="{{.SpecID}}" />
+        <input type="hidden" name="operationId" value="{{.Operation.OperationID}}" />
+        <input type="hidden" name="method" value="{{.Operation.Method}}" />
+        <input type="hidden" name="path" value="{{.Operation.Path}}" />
+        <input type="hidden" name="contentType" value="application/json" />
+
+        <div class="grid md:grid-cols-4 gap-4">
+          <label class="text-sm">Count (1-100)
+            <input type="number" min="1" max="100" name="count" value="{{.Count}}" class="mt-1 w-full rounded border p-2" />
+          </label>
+          <label class="text-sm">Seed
+            <input type="number" name="seed" value="{{.Seed}}" class="mt-1 w-full rounded border p-2" />
+          </label>
+          <label class="text-sm">Locale
+            <input type="text" name="locale" value="{{.Locale}}" class="mt-1 w-full rounded border p-2" />
+          </label>
+          <label class="text-sm flex items-end gap-2">
+            <input type="checkbox" name="strict" {{if .Strict}}checked{{end}} /> Strict validation
+          </label>
+        </div>
+
+        <div>
+          <div class="mb-2 flex items-center justify-between">
+            <h2 class="text-sm font-semibold">Overrides</h2>
+            <button type="button" id="add-override" class="rounded border px-2 py-1 text-xs">Add Override</button>
+          </div>
+          <div id="override-table" class="space-y-2">
+            {{if .Overrides}}
+              {{range .Overrides}}
+              <div class="grid md:grid-cols-3 gap-2">
+                <input name="override_path" value="{{.Path}}" placeholder="$.items[0].sku" class="rounded border p-2 text-sm" />
+                <select name="override_type" class="rounded border p-2 text-sm">
+                  <option value="string" {{if eq .Type "string"}}selected{{end}}>string</option>
+                  <option value="integer" {{if eq .Type "integer"}}selected{{end}}>integer</option>
+                  <option value="number" {{if eq .Type "number"}}selected{{end}}>number</option>
+                  <option value="boolean" {{if eq .Type "boolean"}}selected{{end}}>boolean</option>
+                  <option value="null" {{if eq .Type "null"}}selected{{end}}>null</option>
+                  <option value="json" {{if eq .Type "json"}}selected{{end}}>json</option>
+                </select>
+                <input name="override_value" value="{{.Value}}" placeholder="value" class="rounded border p-2 text-sm" />
+              </div>
+              {{end}}
+            {{else}}
+              <div class="grid md:grid-cols-3 gap-2">
+                <input name="override_path" placeholder="$.userId" class="rounded border p-2 text-sm" />
+                <select name="override_type" class="rounded border p-2 text-sm">
+                  <option value="string">string</option>
+                  <option value="integer">integer</option>
+                  <option value="number">number</option>
+                  <option value="boolean">boolean</option>
+                  <option value="null">null</option>
+                  <option value="json">json</option>
+                </select>
+                <input name="override_value" placeholder="anoop" class="rounded border p-2 text-sm" />
+              </div>
+            {{end}}
+          </div>
+        </div>
+
+        {{if .PersistenceEnabled}}
+        <label class="text-sm flex items-center gap-2">
+          <input type="checkbox" name="save" /> Save generation job
+        </label>
+        {{end}}
+
+        <button class="rounded bg-slate-900 px-4 py-2 text-white">Generate</button>
+      </form>
+    </section>
+
+    {{if .Result}}
+    <section class="mt-8 space-y-4">
+      <div class="flex gap-3">
+        <button class="rounded border px-3 py-1.5 text-sm" onclick="copyAll()">Copy All</button>
+        <button class="rounded border px-3 py-1.5 text-sm" onclick="downloadAll()">Download All</button>
+      </div>
+
+      {{if .Result.Warnings}}
+      <div class="rounded border border-amber-200 bg-amber-50 p-4 text-amber-900">
+        {{range .Result.Warnings}}<div>{{.}}</div>{{end}}
+      </div>
+      {{end}}
+
+      {{range $idx, $payload := .Result.Payloads}}
+      <details class="rounded border bg-white" {{if eq $idx 0}}open{{end}}>
+        <summary class="cursor-pointer px-4 py-2 text-sm font-medium">Payload {{$idx}}</summary>
+        <div class="border-t p-4">
+          <div class="mb-2 flex gap-2">
+            <button class="rounded border px-2 py-1 text-xs" onclick="copyOne({{$idx}})">Copy</button>
+            <button class="rounded border px-2 py-1 text-xs" onclick="downloadOne({{$idx}})">Download</button>
+          </div>
+          <pre id="payload-{{$idx}}" class="overflow-x-auto rounded bg-slate-950 p-4 text-xs text-slate-100">{{$payload}}</pre>
+        </div>
+      </details>
+      {{end}}
+    </section>
+    {{end}}
+  </div>
+
+  <script>
+    document.getElementById('add-override')?.addEventListener('click', function () {
+      const row = document.createElement('div');
+      row.className = 'grid md:grid-cols-3 gap-2';
+      row.innerHTML = `
+        <input name="override_path" placeholder="$.userId" class="rounded border p-2 text-sm" />
+        <select name="override_type" class="rounded border p-2 text-sm">
+          <option value="string">string</option>
+          <option value="integer">integer</option>
+          <option value="number">number</option>
+          <option value="boolean">boolean</option>
+          <option value="null">null</option>
+          <option value="json">json</option>
+        </select>
+        <input name="override_value" placeholder="value" class="rounded border p-2 text-sm" />`;
+      document.getElementById('override-table').appendChild(row);
+    });
+
+    function payloadText(id) {
+      return document.getElementById('payload-' + id)?.innerText || '';
+    }
+    async function copyOne(id) {
+      await navigator.clipboard.writeText(payloadText(id));
+    }
+    async function copyAll() {
+      const blocks = [...document.querySelectorAll('pre[id^="payload-"]')].map(p => p.innerText).join('\n');
+      await navigator.clipboard.writeText(blocks);
+    }
+    function downloadOne(id) {
+      const blob = new Blob([payloadText(id)], { type: 'application/json;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `payload-${id}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+    function downloadAll() {
+      const blocks = [...document.querySelectorAll('pre[id^="payload-"]')].map(p => p.innerText).join('\n');
+      const blob = new Blob([blocks], { type: 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'payloads.jsonl';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+  </script>
+</body>
+</html>

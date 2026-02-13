@@ -1,0 +1,15 @@
+services:
+  testforge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: testforge:latest
+    ports:
+      - "8089:8089"
+    environment:
+      PORT: "8089"
+      ENABLE_PERSISTENCE: "false"
+      TESTFORGE_DB_PATH: "/app/data/testforge.db"
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
