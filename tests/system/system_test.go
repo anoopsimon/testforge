@@ -70,8 +70,8 @@ func TestSystem_API_Generate_DataDrivenSpecs(t *testing.T) {
 				payload := parsePayload(t, payloadText)
 				assertCanonicalJSON(t, payloadText)
 				assertPayloadMatchesSchema(t, localSchema, payload, idx, payloadText)
-				assertMeaningfulPayload(t, payload)
-				assertOverrideApplied(t, payload, tc.OverrideValue)
+				assertMeaningfulPayloadForProfile(t, payload, tc.MeaningfulProfile)
+				assertOverrideAppliedField(t, payload, tc.OverrideField, tc.OverrideValue)
 			}
 
 			genB := generateViaAPI(t, baseReq)

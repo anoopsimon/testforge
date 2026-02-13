@@ -42,22 +42,22 @@ func assertPayloadMatchesSchema(t *testing.T, schema *openapi3.SchemaRef, payloa
 	}
 }
 
-func assertOverrideApplied(t *testing.T, payload any, expected string) {
+func assertOverrideAppliedField(t *testing.T, payload any, fieldName, expected string) {
 	t.Helper()
 	m, ok := payload.(map[string]any)
 	if !ok {
 		t.Fatalf("payload root is not object")
 	}
-	v, ok := m["userId"].(string)
+	v, ok := m[fieldName].(string)
 	if !ok {
-		t.Fatalf("payload userId missing or not string")
+		t.Fatalf("payload %s missing or not string", fieldName)
 	}
 	if v != expected {
-		t.Fatalf("override not applied, expected userId=%q got=%q", expected, v)
+		t.Fatalf("override not applied, expected %s=%q got=%q", fieldName, expected, v)
 	}
 }
 
-func assertMeaningfulPayload(t *testing.T, payload any) {
+func assertMeaningfulPayloadForProfile(t *testing.T, payload any, profile string) {
 	t.Helper()
 	assertNoLorem(t, payload)
 
@@ -65,6 +65,19 @@ func assertMeaningfulPayload(t *testing.T, payload any) {
 	if !ok {
 		t.Fatalf("payload root expected object")
 	}
+
+	switch profile {
+	case "customer":
+		assertMeaningfulCustomerPayload(t, obj)
+	case "petstore":
+		assertMeaningfulPetstorePayload(t, obj)
+	default:
+		t.Fatalf("unknown meaningful profile: %s", profile)
+	}
+}
+
+func assertMeaningfulCustomerPayload(t *testing.T, obj map[string]any) {
+	t.Helper()
 
 	if v, ok := obj["email"]; ok {
 		s, ok := v.(string)
@@ -120,6 +133,38 @@ func assertMeaningfulPayload(t *testing.T, payload any) {
 		s, ok := v.(string)
 		if !ok || len(strings.TrimSpace(s)) < 2 {
 			t.Fatalf("lastName not meaningful: %#v", v)
+		}
+	}
+}
+
+func assertMeaningfulPetstorePayload(t *testing.T, obj map[string]any) {
+	t.Helper()
+
+	name, ok := obj["name"].(string)
+	if !ok || len(strings.TrimSpace(name)) < 2 {
+		t.Fatalf("pet name not meaningful: %#v", obj["name"])
+	}
+
+	photoURLs, ok := obj["photoUrls"].([]any)
+	if !ok || len(photoURLs) == 0 {
+		t.Fatalf("photoUrls should be a non-empty array: %#v", obj["photoUrls"])
+	}
+	for i, raw := range photoURLs {
+		s, ok := raw.(string)
+		if !ok || strings.TrimSpace(s) == "" {
+			t.Fatalf("photoUrls[%d] not meaningful: %#v", i, raw)
+		}
+	}
+
+	if statusRaw, exists := obj["status"]; exists {
+		status, ok := statusRaw.(string)
+		if !ok {
+			t.Fatalf("status should be a string: %#v", statusRaw)
+		}
+		switch status {
+		case "available", "pending", "sold":
+		default:
+			t.Fatalf("status not in expected enum values: %q", status)
 		}
 	}
 }
