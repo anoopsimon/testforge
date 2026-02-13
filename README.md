@@ -228,6 +228,7 @@ System tests are data-driven and run against multiple spec versions:
 - `samples/customer-api.yaml` (OpenAPI 3.0.x)
 - `samples/customer-api-3.1.yaml` (OpenAPI 3.1.x)
 - `samples/customer-api-swagger2.yaml` (Swagger 2.0)
+- `samples/petstore-swagger-v2.json` (official Swagger Petstore 2.0 JSON)
 
 They verify:
 
