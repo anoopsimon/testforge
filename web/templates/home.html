@@ -4,65 +4,65 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>TestForge</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/static/app.css" />
 </head>
-<body class="bg-slate-50 text-slate-900">
-  <div class="max-w-5xl mx-auto px-6 py-10">
-    <header class="mb-10">
-      <h1 class="text-4xl font-semibold tracking-tight">TestForge</h1>
-      <p class="mt-2 text-slate-600">Deterministic, schema-driven API payload generation for testing workflows.</p>
-      <div class="mt-4 flex gap-4 text-sm">
-        <a class="text-blue-700 hover:underline" href="/">Home</a>
-        <a class="text-blue-700 hover:underline" href="/history">History</a>
-      </div>
+<body>
+  <main class="app-shell">
+    <header class="app-header">
+      <h1 class="app-title">TestForge</h1>
+      <p class="app-subtitle">Deterministic, schema-driven API payload generation with stable formatting and CI-safe reproducibility.</p>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/history">History</a>
+      </nav>
     </header>
 
     {{if .Error}}
-    <div class="mb-6 rounded border border-red-200 bg-red-50 p-4 text-red-800">{{.Error}}</div>
+    <div class="alert error">{{.Error}}</div>
     {{end}}
 
-    <section class="rounded-lg border bg-white p-6 shadow-sm">
-      <h2 class="text-lg font-semibold">Import OpenAPI / Swagger</h2>
-      <p class="mt-1 text-sm text-slate-600">Choose one import method to continue.</p>
+    <section class="panel">
+      <h2 class="section-title">Import OpenAPI / Swagger</h2>
+      <p class="section-subtitle">Pick one source type. The form updates instantly to keep the screen focused.</p>
 
-      <div class="mt-5 inline-flex rounded-lg border bg-slate-100 p-1 text-sm" role="tablist" aria-label="Import type">
-        <button type="button" data-mode-btn="upload" class="mode-btn rounded-md px-3 py-1.5 font-medium bg-white text-slate-900 shadow-sm" aria-selected="true">Upload File</button>
-        <button type="button" data-mode-btn="paste" class="mode-btn rounded-md px-3 py-1.5 font-medium text-slate-600" aria-selected="false">Paste Text</button>
-        <button type="button" data-mode-btn="url" class="mode-btn rounded-md px-3 py-1.5 font-medium text-slate-600" aria-selected="false">Import URL</button>
+      <div class="segmented" role="tablist" aria-label="Import type">
+        <button type="button" data-mode-btn="upload" class="mode-btn active" aria-selected="true">Upload File</button>
+        <button type="button" data-mode-btn="paste" class="mode-btn" aria-selected="false">Paste Text</button>
+        <button type="button" data-mode-btn="url" class="mode-btn" aria-selected="false">Import URL</button>
       </div>
 
-      <div class="mt-6">
+      <div class="stack" style="margin-top: 1rem;">
         <div data-mode-panel="upload">
-          <form method="post" action="/import/upload" enctype="multipart/form-data" class="space-y-3">
-            <input type="file" name="specFile" accept=".yaml,.yml,.json" class="block w-full text-sm" required />
-            <button class="rounded bg-slate-900 px-4 py-2 text-white">Import File</button>
+          <form method="post" action="/import/upload" enctype="multipart/form-data" class="stack">
+            <input type="file" name="specFile" accept=".yaml,.yml,.json" class="file-input" required />
+            <div><button class="btn primary">Import File</button></div>
           </form>
         </div>
 
-        <div data-mode-panel="paste" class="hidden">
-          <form method="post" action="/import/paste" class="space-y-3">
-            <input type="text" name="name" placeholder="Name (optional)" class="w-full rounded border p-2 text-sm" />
-            <textarea name="specText" rows="10" placeholder="Paste OpenAPI/Swagger YAML or JSON" class="w-full rounded border p-2 text-sm" required></textarea>
-            <button class="rounded bg-slate-900 px-4 py-2 text-white">Import Text</button>
+        <div data-mode-panel="paste" style="display:none">
+          <form method="post" action="/import/paste" class="stack">
+            <input type="text" name="name" placeholder="Spec name (optional)" class="input" />
+            <textarea name="specText" rows="12" placeholder="Paste OpenAPI/Swagger YAML or JSON" class="textarea" required></textarea>
+            <div><button class="btn primary">Import Text</button></div>
           </form>
         </div>
 
-        <div data-mode-panel="url" class="hidden">
-          <form method="post" action="/import/url" class="space-y-3">
-            <input type="text" name="name" placeholder="Name (optional)" class="w-full rounded border p-2 text-sm" />
-            <input type="url" name="specURL" placeholder="https://example.com/openapi.yaml" class="w-full rounded border p-2 text-sm" required />
-            <button class="rounded bg-slate-900 px-4 py-2 text-white">Import URL</button>
+        <div data-mode-panel="url" style="display:none">
+          <form method="post" action="/import/url" class="stack">
+            <input type="text" name="name" placeholder="Spec name (optional)" class="input" />
+            <input type="url" name="specURL" placeholder="https://example.com/openapi.yaml" class="input" required />
+            <div><button class="btn primary">Import URL</button></div>
           </form>
         </div>
       </div>
     </section>
 
-    <footer class="mt-10 text-xs text-slate-500">
-      <p>Supported: Swagger 2.0, OpenAPI 3.0.x, OpenAPI 3.1.x</p>
-      <p class="mt-1">Import URL constraints: http/https only, 5s timeout, 5MB max, SSRF protections enabled.</p>
-      <p class="mt-1">Persistence: {{if .PersistenceEnabled}}Enabled{{else}}Disabled (set ENABLE_PERSISTENCE=true){{end}}</p>
+    <footer class="meta-note">
+      <div>Supported: Swagger 2.0, OpenAPI 3.0.x, OpenAPI 3.1.x</div>
+      <div>URL import constraints: http/https only, 5s timeout, 5MB limit, SSRF protections enabled.</div>
+      <div>Persistence: {{if .PersistenceEnabled}}Enabled{{else}}Disabled (set ENABLE_PERSISTENCE=true){{end}}</div>
     </footer>
-  </div>
+  </main>
 
   <script>
     (function () {
@@ -72,16 +72,13 @@
       function setMode(mode) {
         buttons.forEach(function (btn) {
           const active = btn.getAttribute('data-mode-btn') === mode;
+          btn.classList.toggle('active', active);
           btn.setAttribute('aria-selected', active ? 'true' : 'false');
-          btn.classList.toggle('bg-white', active);
-          btn.classList.toggle('text-slate-900', active);
-          btn.classList.toggle('shadow-sm', active);
-          btn.classList.toggle('text-slate-600', !active);
         });
 
         panels.forEach(function (panel) {
           const active = panel.getAttribute('data-mode-panel') === mode;
-          panel.classList.toggle('hidden', !active);
+          panel.style.display = active ? '' : 'none';
         });
       }
 
