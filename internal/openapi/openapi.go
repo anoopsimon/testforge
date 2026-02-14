@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -55,11 +56,12 @@ type Spec struct {
 }
 
 type Operation struct {
-	OperationID  string   `json:"operationId"`
-	Method       string   `json:"method"`
-	Path         string   `json:"path"`
-	ContentTypes []string `json:"contentTypes"`
-	HasJSONBody  bool     `json:"hasJsonBody"`
+	OperationID       string   `json:"operationId"`
+	Method            string   `json:"method"`
+	Path              string   `json:"path"`
+	ContentTypes      []string `json:"contentTypes"`
+	HasJSONBody       bool     `json:"hasJsonBody"`
+	JSONSupportReason string   `json:"jsonSupportReason,omitempty"`
 }
 
 type cachedSpec struct {
@@ -229,6 +231,7 @@ func listOperations(doc *openapi3.T) []Operation {
 			}
 			contentTypes := make([]string, 0)
 			hasJSON := false
+			reason := ""
 			if op.RequestBody != nil && op.RequestBody.Value != nil {
 				for ct := range op.RequestBody.Value.Content {
 					contentTypes = append(contentTypes, ct)
@@ -237,12 +240,19 @@ func listOperations(doc *openapi3.T) []Operation {
 					}
 				}
 			}
+			sort.Strings(contentTypes)
+			if op.RequestBody == nil || op.RequestBody.Value == nil || len(contentTypes) == 0 {
+				reason = "No request body"
+			} else if !hasJSON {
+				reason = nonJSONReason(contentTypes)
+			}
 			ops = append(ops, Operation{
-				OperationID:  op.OperationID,
-				Method:       strings.ToUpper(method),
-				Path:         path,
-				ContentTypes: contentTypes,
-				HasJSONBody:  hasJSON,
+				OperationID:       op.OperationID,
+				Method:            strings.ToUpper(method),
+				Path:              path,
+				ContentTypes:      contentTypes,
+				HasJSONBody:       hasJSON,
+				JSONSupportReason: reason,
 			})
 		}
 
@@ -256,6 +266,16 @@ func listOperations(doc *openapi3.T) []Operation {
 		appendOp("TRACE", pathItem.Trace)
 	}
 	return ops
+}
+
+func nonJSONReason(contentTypes []string) string {
+	if len(contentTypes) == 0 {
+		return "No request body"
+	}
+	if len(contentTypes) == 1 {
+		return fmt.Sprintf("Non-JSON body (%s)", contentTypes[0])
+	}
+	return fmt.Sprintf("Non-JSON body (%s)", strings.Join(contentTypes, ", "))
 }
 
 func normalize(raw []byte) (*openapi3.T, string, error) {
