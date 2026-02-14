@@ -4,57 +4,82 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>TestForge Operations</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/static/app.css" />
 </head>
-<body class="bg-slate-50 text-slate-900">
-  <div class="max-w-6xl mx-auto px-6 py-10">
-    <header class="mb-8">
-      <h1 class="text-3xl font-semibold">Operation Selector</h1>
-      <p class="text-slate-600 mt-2">Spec: <span class="font-medium">{{.DisplayName}}</span> <span class="text-xs">({{.Version}})</span></p>
-      <div class="mt-4 flex gap-4 text-sm">
-        <a class="text-blue-700 hover:underline" href="/">Home</a>
-        <a class="text-blue-700 hover:underline" href="/history">History</a>
-      </div>
+<body>
+  <main class="app-shell">
+    <header class="app-header">
+      <h1 class="app-title">Operation Selector</h1>
+      <p class="app-subtitle">Spec: <strong>{{.DisplayName}}</strong> <span class="mono">({{.Version}})</span></p>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/history">History</a>
+      </nav>
     </header>
 
     {{if .Error}}
-    <div class="mb-6 rounded border border-red-200 bg-red-50 p-4 text-red-800">{{.Error}}</div>
+    <div class="alert error">{{.Error}}</div>
     {{end}}
 
     {{if not .HasJSONOps}}
-    <div class="mb-6 rounded border border-amber-200 bg-amber-50 p-4 text-amber-900">No operations with <code>application/json</code> request body were found.</div>
+    <div class="alert warn">No operations with <code class="mono">application/json</code> request body were found.</div>
     {{end}}
 
-    <div class="overflow-x-auto rounded border bg-white shadow-sm">
-      <table class="min-w-full text-sm">
-        <thead class="bg-slate-100 text-left">
-          <tr>
-            <th class="p-3">Method</th>
-            <th class="p-3">Path</th>
-            <th class="p-3">Operation ID</th>
-            <th class="p-3">Content Types</th>
-            <th class="p-3">Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {{range .Operations}}
-          <tr class="border-t align-top">
-            <td class="p-3 font-mono text-xs">{{.Method}}</td>
-            <td class="p-3 font-mono text-xs">{{.Path}}</td>
-            <td class="p-3 text-xs">{{.OperationID}}</td>
-            <td class="p-3 text-xs">{{range .ContentTypes}}<span class="inline-block mr-2">{{.}}</span>{{end}}</td>
-            <td class="p-3">
-              {{if .HasJSONBody}}
-              <a class="rounded bg-slate-900 px-3 py-1.5 text-xs text-white" href="/generate?specId={{$.SpecID}}&operationId={{.OperationID}}&method={{.Method}}&path={{.Path}}">Generate</a>
-              {{else}}
-              <span class="text-xs text-slate-500">JSON unsupported</span>
-              {{end}}
-            </td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-  </div>
+    <section class="panel">
+      <p class="section-subtitle" style="margin-bottom:0.8rem;">
+        Found <strong>{{.TotalOperations}}</strong> operations. <strong>{{.RequestPayloadOperations}}</strong> include request payloads.
+        <strong>{{.JSONPayloadOperations}}</strong> support <code class="mono">application/json</code> and are generatable in v1.
+      </p>
+      <div class="row" style="margin-bottom:0.8rem;">
+        {{if .ShowAll}}
+        <a class="btn secondary" href="/operations?specId={{.SpecID}}">Show JSON-Payload Operations Only</a>
+        {{else}}
+        <a class="btn secondary" href="/operations?specId={{.SpecID}}&showAll=1">Show All Operations</a>
+        {{end}}
+      </div>
+
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Method</th>
+              <th>Path</th>
+              <th>Operation ID</th>
+              <th>Content Types</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .Operations}}
+            <tr>
+              <td><span class="mono">{{.Method}}</span></td>
+              <td><span class="mono">{{.Path}}</span></td>
+              <td>{{.OperationID}}</td>
+              <td>
+                {{if .ContentTypes}}
+                  {{range .ContentTypes}}<span class="badge">{{.}}</span>{{end}}
+                {{else}}
+                  <span class="badge">none</span>
+                {{end}}
+              </td>
+              <td>
+                {{if .HasJSONBody}}
+                <a class="btn primary" href="/generate?specId={{$.SpecID}}&operationId={{.OperationID}}&method={{.Method}}&path={{.Path}}">Generate</a>
+                {{else}}
+                <span class="badge">{{if .JSONSupportReason}}{{.JSONSupportReason}}{{else}}JSON unsupported{{end}}</span>
+                {{end}}
+              </td>
+            </tr>
+            {{end}}
+            {{if not .Operations}}
+            <tr>
+              <td colspan="5">No operations to display for the selected filter.</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
 </body>
 </html>
