@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -62,14 +63,18 @@ type homeData struct {
 }
 
 type operationsData struct {
-	SpecID      string
-	SpecName    string
-	Version     string
-	Operations  []openapi.Operation
-	Error       string
-	Persisted   bool
-	HasJSONOps  bool
-	DisplayName string
+	SpecID                   string
+	SpecName                 string
+	Version                  string
+	Operations               []openapi.Operation
+	Error                    string
+	Persisted                bool
+	HasJSONOps               bool
+	DisplayName              string
+	ShowAll                  bool
+	TotalOperations          int
+	RequestPayloadOperations int
+	JSONPayloadOperations    int
 }
 
 type generatePageData struct {
@@ -198,6 +203,7 @@ func (s *Server) Start(ctx context.Context) error {
 	mux := http.NewServeMux()
 
 	mux.Handle("GET /metrics", promhttp.Handler())
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir(filepath.Join("web", "static")))))
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("GET /readyz", s.handleReadyz)
 
@@ -380,6 +386,7 @@ func (s *Server) handleImportedSpec(w http.ResponseWriter, r *http.Request, name
 
 func (s *Server) handleOperations(w http.ResponseWriter, r *http.Request) {
 	specID := strings.TrimSpace(r.URL.Query().Get("specId"))
+	showAll := r.URL.Query().Get("showAll") == "1"
 	if specID == "" {
 		s.renderTemplate(w, "operations.html", operationsData{Error: "specId is required"})
 		return
@@ -390,22 +397,53 @@ func (s *Server) handleOperations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	allOps := append([]openapi.Operation(nil), spec.Operations...)
+	sort.Slice(allOps, func(i, j int) bool {
+		if allOps[i].Path != allOps[j].Path {
+			return allOps[i].Path < allOps[j].Path
+		}
+		if allOps[i].Method != allOps[j].Method {
+			return allOps[i].Method < allOps[j].Method
+		}
+		return allOps[i].OperationID < allOps[j].OperationID
+	})
+
 	hasJSON := false
-	for _, op := range spec.Operations {
+	requestPayloadCount := 0
+	jsonPayloadCount := 0
+	for _, op := range allOps {
+		if len(op.ContentTypes) > 0 {
+			requestPayloadCount++
+		}
 		if op.HasJSONBody {
 			hasJSON = true
-			break
+			jsonPayloadCount++
+		}
+	}
+
+	opsToRender := make([]openapi.Operation, 0, len(allOps))
+	if showAll {
+		opsToRender = allOps
+	} else {
+		for _, op := range allOps {
+			if op.HasJSONBody {
+				opsToRender = append(opsToRender, op)
+			}
 		}
 	}
 
 	s.renderTemplate(w, "operations.html", operationsData{
-		SpecID:      spec.ID,
-		SpecName:    spec.Name,
-		Version:     spec.Version,
-		Operations:  spec.Operations,
-		Persisted:   s.store.Enabled(),
-		HasJSONOps:  hasJSON,
-		DisplayName: nonEmpty(spec.Title, spec.Name),
+		SpecID:                   spec.ID,
+		SpecName:                 spec.Name,
+		Version:                  spec.Version,
+		Operations:               opsToRender,
+		Persisted:                s.store.Enabled(),
+		HasJSONOps:               hasJSON,
+		DisplayName:              nonEmpty(spec.Title, spec.Name),
+		ShowAll:                  showAll,
+		TotalOperations:          len(allOps),
+		RequestPayloadOperations: requestPayloadCount,
+		JSONPayloadOperations:    jsonPayloadCount,
 	})
 }
 
