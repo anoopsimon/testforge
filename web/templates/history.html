@@ -4,55 +4,60 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>TestForge History</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/static/app.css" />
 </head>
-<body class="bg-slate-50 text-slate-900">
-  <div class="max-w-6xl mx-auto px-6 py-10">
-    <header class="mb-8">
-      <h1 class="text-3xl font-semibold">Generation History</h1>
-      <div class="mt-4 flex gap-4 text-sm">
-        <a class="text-blue-700 hover:underline" href="/">Home</a>
-      </div>
+<body>
+  <main class="app-shell">
+    <header class="app-header">
+      <h1 class="app-title">Generation History</h1>
+      <p class="app-subtitle">Persisted generation jobs and payload outputs.</p>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+      </nav>
     </header>
 
     {{if .Error}}
-    <div class="mb-6 rounded border border-amber-200 bg-amber-50 p-4 text-amber-900">{{.Error}}</div>
+    <div class="alert warn">{{.Error}}</div>
     {{end}}
 
-    <div class="overflow-x-auto rounded border bg-white shadow-sm">
-      <table class="min-w-full text-sm">
-        <thead class="bg-slate-100 text-left">
-          <tr>
-            <th class="p-3">Job ID</th>
-            <th class="p-3">Spec ID</th>
-            <th class="p-3">Operation</th>
-            <th class="p-3">Count</th>
-            <th class="p-3">Seed</th>
-            <th class="p-3">Created</th>
-            <th class="p-3">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {{range .Jobs}}
-          <tr class="border-t">
-            <td class="p-3 font-mono text-xs">{{.ID}}</td>
-            <td class="p-3 font-mono text-xs">{{.SpecID}}</td>
-            <td class="p-3 text-xs">{{.OperationID}} <span class="text-slate-500">{{.Method}} {{.Path}}</span></td>
-            <td class="p-3 text-xs">{{.Count}}</td>
-            <td class="p-3 text-xs">{{.Seed}}</td>
-            <td class="p-3 text-xs">{{.CreatedAt}}</td>
-            <td class="p-3">
-              <a class="mr-3 text-blue-700 hover:underline text-xs" href="/history/job?jobId={{.ID}}">View</a>
-              <form method="post" action="/history/delete" class="inline">
-                <input type="hidden" name="jobId" value="{{.ID}}" />
-                <button class="text-red-700 hover:underline text-xs" type="submit">Delete</button>
-              </form>
-            </td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-  </div>
+    <section class="panel">
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Job ID</th>
+              <th>Spec ID</th>
+              <th>Operation</th>
+              <th>Count</th>
+              <th>Seed</th>
+              <th>Created</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .Jobs}}
+            <tr>
+              <td class="mono">{{.ID}}</td>
+              <td class="mono">{{.SpecID}}</td>
+              <td>{{.OperationID}} <span class="mono">{{.Method}} {{.Path}}</span></td>
+              <td>{{.Count}}</td>
+              <td>{{.Seed}}</td>
+              <td>{{.CreatedAt}}</td>
+              <td>
+                <div class="row">
+                  <a class="btn secondary" href="/history/job?jobId={{.ID}}">View</a>
+                  <form method="post" action="/history/delete" style="display:inline">
+                    <input type="hidden" name="jobId" value="{{.ID}}" />
+                    <button class="btn danger" type="submit">Delete</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
 </body>
 </html>
