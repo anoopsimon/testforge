@@ -2,6 +2,7 @@ package openapi
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -116,5 +117,46 @@ func TestSwagger2PetstoreSampleFileParses(t *testing.T) {
 	}
 	if !IsCode(err, ErrCodeUnsupportedContent) {
 		t.Fatalf("expected unsupported content error code, got %v", err)
+	}
+}
+
+func TestOperationJSONSupportReasons(t *testing.T) {
+	raw, err := os.ReadFile("../../samples/petstore-swagger-v2.json")
+	if err != nil {
+		t.Fatalf("read petstore sample: %v", err)
+	}
+	mgr := NewManager(30 * time.Minute)
+	spec, err := mgr.PutFromBytes("petstore", raw)
+	if err != nil {
+		t.Fatalf("PutFromBytes failed: %v", err)
+	}
+
+	opsByID := make(map[string]Operation)
+	for _, op := range spec.Operations {
+		opsByID[op.OperationID] = op
+	}
+
+	addPet := opsByID["addPet"]
+	if !addPet.HasJSONBody {
+		t.Fatalf("expected addPet to support json body")
+	}
+	if addPet.JSONSupportReason != "" {
+		t.Fatalf("expected empty reason for json-supported operation, got %q", addPet.JSONSupportReason)
+	}
+
+	upload := opsByID["uploadFile"]
+	if upload.HasJSONBody {
+		t.Fatalf("expected uploadFile to not support json body")
+	}
+	if !strings.Contains(upload.JSONSupportReason, "multipart/form-data") {
+		t.Fatalf("expected multipart reason, got %q", upload.JSONSupportReason)
+	}
+
+	getInv := opsByID["getInventory"]
+	if getInv.HasJSONBody {
+		t.Fatalf("expected getInventory to not support json body")
+	}
+	if getInv.JSONSupportReason != "No request body" {
+		t.Fatalf("expected no-request-body reason, got %q", getInv.JSONSupportReason)
 	}
 }
