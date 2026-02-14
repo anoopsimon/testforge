@@ -203,6 +203,12 @@ export ENABLE_PERSISTENCE=true
 make run
 ```
 
+For Docker/Compose:
+
+```bash
+make infra-up ENABLE_PERSISTENCE=true
+```
+
 - SQLite path default: `./data/testforge.db`
 - TTL cleanup default: 7 days
 
