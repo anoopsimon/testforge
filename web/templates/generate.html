@@ -4,62 +4,62 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>TestForge Generator</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/static/app.css" />
 </head>
-<body class="bg-slate-50 text-slate-900">
-  <div class="max-w-6xl mx-auto px-6 py-10">
-    <header class="mb-8">
-      <h1 class="text-3xl font-semibold">Payload Generator</h1>
-      <p class="text-slate-600 mt-2 font-mono text-xs">{{.Operation.Method}} {{.Operation.Path}} ({{.Operation.OperationID}})</p>
-      <div class="mt-4 flex gap-4 text-sm">
-        <a class="text-blue-700 hover:underline" href="/">Home</a>
-        <a class="text-blue-700 hover:underline" href="/operations?specId={{.SpecID}}">Back to Operations</a>
-        <a class="text-blue-700 hover:underline" href="/history">History</a>
-      </div>
+<body>
+  <main class="app-shell">
+    <header class="app-header">
+      <h1 class="app-title">Payload Generator</h1>
+      <p class="app-subtitle mono">{{.Operation.Method}} {{.Operation.Path}} ({{.Operation.OperationID}})</p>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/operations?specId={{.SpecID}}">Back to Operations</a>
+        <a href="/history">History</a>
+      </nav>
     </header>
 
     {{if .Error}}
-    <div class="mb-6 rounded border border-red-200 bg-red-50 p-4 text-red-800">{{.Error}}</div>
+    <div class="alert error">{{.Error}}</div>
     {{end}}
 
     {{if .SavedJobID}}
-    <div class="mb-6 rounded border border-emerald-200 bg-emerald-50 p-4 text-emerald-800">Saved generation job: <span class="font-mono text-xs">{{.SavedJobID}}</span></div>
+    <div class="alert ok">Saved generation job: <span class="mono">{{.SavedJobID}}</span></div>
     {{end}}
 
-    <section class="rounded-lg border bg-white p-6 shadow-sm">
-      <form method="post" action="/generate" class="space-y-4">
+    <section class="panel">
+      <form method="post" action="/generate" class="stack">
         <input type="hidden" name="specId" value="{{.SpecID}}" />
         <input type="hidden" name="operationId" value="{{.Operation.OperationID}}" />
         <input type="hidden" name="method" value="{{.Operation.Method}}" />
         <input type="hidden" name="path" value="{{.Operation.Path}}" />
         <input type="hidden" name="contentType" value="application/json" />
 
-        <div class="grid md:grid-cols-4 gap-4">
-          <label class="text-sm">Count (1-100)
-            <input type="number" min="1" max="100" name="count" value="{{.Count}}" class="mt-1 w-full rounded border p-2" />
+        <div class="field-grid cols-4">
+          <label class="field">Count (1-100)
+            <input type="number" min="1" max="100" name="count" value="{{.Count}}" class="input" />
           </label>
-          <label class="text-sm">Seed
-            <input type="number" name="seed" value="{{.Seed}}" class="mt-1 w-full rounded border p-2" />
+          <label class="field">Seed
+            <input type="number" name="seed" value="{{.Seed}}" class="input" />
           </label>
-          <label class="text-sm">Locale
-            <input type="text" name="locale" value="{{.Locale}}" class="mt-1 w-full rounded border p-2" />
+          <label class="field">Locale
+            <input type="text" name="locale" value="{{.Locale}}" class="input" />
           </label>
-          <label class="text-sm flex items-end gap-2">
+          <label class="checkbox-row" style="margin-top: 1.45rem;">
             <input type="checkbox" name="strict" {{if .Strict}}checked{{end}} /> Strict validation
           </label>
         </div>
 
-        <div>
-          <div class="mb-2 flex items-center justify-between">
-            <h2 class="text-sm font-semibold">Overrides</h2>
-            <button type="button" id="add-override" class="rounded border px-2 py-1 text-xs">Add Override</button>
+        <div class="stack">
+          <div class="row" style="justify-content: space-between;">
+            <h2 class="section-title" style="font-size:0.95rem">Overrides</h2>
+            <button type="button" id="add-override" class="btn secondary">Add Override</button>
           </div>
-          <div id="override-table" class="space-y-2">
+          <div id="override-table" class="stack">
             {{if .Overrides}}
               {{range .Overrides}}
-              <div class="grid md:grid-cols-3 gap-2">
-                <input name="override_path" value="{{.Path}}" placeholder="$.items[0].sku" class="rounded border p-2 text-sm" />
-                <select name="override_type" class="rounded border p-2 text-sm">
+              <div class="field-grid cols-3">
+                <input name="override_path" value="{{.Path}}" placeholder="$.items[0].sku" class="input" />
+                <select name="override_type" class="select">
                   <option value="string" {{if eq .Type "string"}}selected{{end}}>string</option>
                   <option value="integer" {{if eq .Type "integer"}}selected{{end}}>integer</option>
                   <option value="number" {{if eq .Type "number"}}selected{{end}}>number</option>
@@ -67,13 +67,13 @@
                   <option value="null" {{if eq .Type "null"}}selected{{end}}>null</option>
                   <option value="json" {{if eq .Type "json"}}selected{{end}}>json</option>
                 </select>
-                <input name="override_value" value="{{.Value}}" placeholder="value" class="rounded border p-2 text-sm" />
+                <input name="override_value" value="{{.Value}}" placeholder="value" class="input" />
               </div>
               {{end}}
             {{else}}
-              <div class="grid md:grid-cols-3 gap-2">
-                <input name="override_path" placeholder="$.userId" class="rounded border p-2 text-sm" />
-                <select name="override_type" class="rounded border p-2 text-sm">
+              <div class="field-grid cols-3">
+                <input name="override_path" placeholder="$.userId" class="input" />
+                <select name="override_type" class="select">
                   <option value="string">string</option>
                   <option value="integer">integer</option>
                   <option value="number">number</option>
@@ -81,58 +81,60 @@
                   <option value="null">null</option>
                   <option value="json">json</option>
                 </select>
-                <input name="override_value" placeholder="anoop" class="rounded border p-2 text-sm" />
+                <input name="override_value" placeholder="anoop" class="input" />
               </div>
             {{end}}
           </div>
         </div>
 
         {{if .PersistenceEnabled}}
-        <label class="text-sm flex items-center gap-2">
+        <label class="checkbox-row">
           <input type="checkbox" name="save" /> Save generation job
         </label>
         {{end}}
 
-        <button class="rounded bg-slate-900 px-4 py-2 text-white">Generate</button>
+        <div>
+          <button class="btn primary" type="submit">Generate</button>
+        </div>
       </form>
     </section>
 
     {{if .Result}}
-    <section class="mt-8 space-y-4">
-      <div class="flex gap-3">
-        <button class="rounded border px-3 py-1.5 text-sm" onclick="copyAll()">Copy All</button>
-        <button class="rounded border px-3 py-1.5 text-sm" onclick="downloadAll()">Download All</button>
+    <section class="stack" style="margin-top: 1rem;">
+      <div class="row">
+        <button type="button" class="btn secondary" onclick="copyAll()">Copy All</button>
+        <button type="button" class="btn secondary" onclick="downloadAll()">Download All</button>
       </div>
 
       {{if .Result.Warnings}}
-      <div class="rounded border border-amber-200 bg-amber-50 p-4 text-amber-900">
+      <div class="alert warn">
         {{range .Result.Warnings}}<div>{{.}}</div>{{end}}
       </div>
       {{end}}
 
       {{range $idx, $payload := .Result.Payloads}}
-      <details class="rounded border bg-white" {{if eq $idx 0}}open{{end}}>
-        <summary class="cursor-pointer px-4 py-2 text-sm font-medium">Payload {{$idx}}</summary>
-        <div class="border-t p-4">
-          <div class="mb-2 flex gap-2">
-            <button class="rounded border px-2 py-1 text-xs" onclick="copyOne({{$idx}})">Copy</button>
-            <button class="rounded border px-2 py-1 text-xs" onclick="downloadOne({{$idx}})">Download</button>
+      <details class="details" {{if eq $idx 0}}open{{end}}>
+        <summary>Payload {{$idx}}</summary>
+        <div style="padding:0.8rem; border-top:1px solid var(--line);">
+          <div class="row" style="margin-bottom:0.55rem;">
+            <button type="button" class="btn secondary" onclick="copyOne({{$idx}})">Copy</button>
+            <button type="button" class="btn secondary" onclick="downloadOne({{$idx}})">Download</button>
           </div>
-          <pre id="payload-{{$idx}}" class="overflow-x-auto rounded bg-slate-950 p-4 text-xs text-slate-100">{{$payload}}</pre>
+          <pre id="payload-{{$idx}}" class="code-block">{{$payload}}</pre>
         </div>
       </details>
       {{end}}
     </section>
     {{end}}
-  </div>
+  </main>
 
   <script>
     document.getElementById('add-override')?.addEventListener('click', function () {
       const row = document.createElement('div');
-      row.className = 'grid md:grid-cols-3 gap-2';
+      row.className = 'field-grid cols-3';
       row.innerHTML = `
-        <input name="override_path" placeholder="$.userId" class="rounded border p-2 text-sm" />
-        <select name="override_type" class="rounded border p-2 text-sm">
+        <input name="override_path" placeholder="$.userId" class="input" />
+        <select name="override_type" class="select">
           <option value="string">string</option>
           <option value="integer">integer</option>
           <option value="number">number</option>
@@ -140,7 +142,7 @@
           <option value="null">null</option>
           <option value="json">json</option>
         </select>
-        <input name="override_value" placeholder="value" class="rounded border p-2 text-sm" />`;
+        <input name="override_value" placeholder="value" class="input" />`;
       document.getElementById('override-table').appendChild(row);
     });
 
