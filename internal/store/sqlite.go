@@ -52,6 +52,68 @@ ON CONFLICT(id) DO UPDATE SET
 	return nil
 }
 
+func (s *SQLiteStore) ListSpecs(ctx context.Context, limit int) ([]Spec, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, name, version, title, created_at
+FROM specs
+ORDER BY created_at DESC
+LIMIT ?
+`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list specs: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]Spec, 0)
+	for rows.Next() {
+		var (
+			sp           Spec
+			createdAtRaw string
+		)
+		if err := rows.Scan(&sp.ID, &sp.Name, &sp.Version, &sp.Title, &createdAtRaw); err != nil {
+			return nil, err
+		}
+		if t, err := time.Parse(time.RFC3339, createdAtRaw); err == nil {
+			sp.CreatedAt = t
+		}
+		out = append(out, sp)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *SQLiteStore) GetSpecRaw(ctx context.Context, id string) (Spec, []byte, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, name, version, title, raw, created_at
+FROM specs
+WHERE id = ?
+`, id)
+	if err != nil {
+		return Spec{}, nil, fmt.Errorf("get spec: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return Spec{}, nil, ErrNotFound
+	}
+	var (
+		sp           Spec
+		raw          string
+		createdAtRaw string
+	)
+	if err := rows.Scan(&sp.ID, &sp.Name, &sp.Version, &sp.Title, &raw, &createdAtRaw); err != nil {
+		return Spec{}, nil, err
+	}
+	if t, err := time.Parse(time.RFC3339, createdAtRaw); err == nil {
+		sp.CreatedAt = t
+	}
+	return sp, []byte(raw), nil
+}
+
 func (s *SQLiteStore) SaveJob(ctx context.Context, job Job, payloads []string) error {
 	if job.ID == "" {
 		job.ID = newID()

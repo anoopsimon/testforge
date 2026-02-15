@@ -23,6 +23,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"testforge/internal/directives"
 	"testforge/internal/generate"
 	"testforge/internal/openapi"
 	"testforge/internal/override"
@@ -34,13 +35,12 @@ const (
 )
 
 type Config struct {
-	Addr               string
-	UploadLimit        int64
-	ImportTimeout      time.Duration
-	SpecCacheTTL       time.Duration
-	PersistenceEnabled bool
-	DBPath             string
-	HistoryTTL         time.Duration
+	Addr          string
+	UploadLimit   int64
+	ImportTimeout time.Duration
+	SpecCacheTTL  time.Duration
+	DBPath        string
+	HistoryTTL    time.Duration
 }
 
 type Server struct {
@@ -58,8 +58,9 @@ type Server struct {
 }
 
 type homeData struct {
-	Error              string
-	PersistenceEnabled bool
+	Error         string
+	SetupRequired bool
+	Specs         []store.Spec
 }
 
 type operationsData struct {
@@ -78,17 +79,21 @@ type operationsData struct {
 }
 
 type generatePageData struct {
-	Error              string
-	SpecID             string
-	Operation          openapi.Operation
-	Count              int
-	Seed               int64
-	Strict             bool
-	Locale             string
-	Overrides          []override.Override
-	Result             *generate.Result
-	PersistenceEnabled bool
-	SavedJobID         string
+	Error                    string
+	SpecID                   string
+	Operation                openapi.Operation
+	Count                    int
+	Seed                     int64
+	Strict                   bool
+	Locale                   string
+	Directives               []directives.Directive
+	DirectivesJSON           string
+	Overrides                []override.Override
+	Result                   *generate.Result
+	PersistenceEnabled       bool
+	SavedJobID               string
+	DirectiveDefinitions     []directives.Definition
+	DirectiveDefinitionsJSON string
 }
 
 type historyData struct {
@@ -103,17 +108,18 @@ type jobData struct {
 }
 
 type generateRequest struct {
-	SpecID      string              `json:"specId"`
-	OperationID string              `json:"operationId"`
-	Method      string              `json:"method"`
-	Path        string              `json:"path"`
-	ContentType string              `json:"contentType"`
-	Count       int                 `json:"count"`
-	Seed        int64               `json:"seed"`
-	Strict      *bool               `json:"strict"`
-	Locale      string              `json:"locale"`
-	Save        bool                `json:"save"`
-	Overrides   []override.Override `json:"overrides"`
+	SpecID      string                 `json:"specId"`
+	OperationID string                 `json:"operationId"`
+	Method      string                 `json:"method"`
+	Path        string                 `json:"path"`
+	ContentType string                 `json:"contentType"`
+	Count       int                    `json:"count"`
+	Seed        int64                  `json:"seed"`
+	Strict      *bool                  `json:"strict"`
+	Locale      string                 `json:"locale"`
+	Save        bool                   `json:"save"`
+	Directives  []directives.Directive `json:"directives"`
+	Overrides   []override.Override    `json:"overrides"`
 }
 
 type generateResponse struct {
@@ -161,13 +167,9 @@ func New(cfg Config, logger *slog.Logger) (*Server, error) {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
 
-	var historyStore store.Store = store.NoopStore{}
-	if cfg.PersistenceEnabled {
-		sqliteStore, err := store.NewSQLiteStore(cfg.DBPath, cfg.HistoryTTL)
-		if err != nil {
-			return nil, err
-		}
-		historyStore = sqliteStore
+	sqliteStore, err := store.NewSQLiteStore(cfg.DBPath, cfg.HistoryTTL)
+	if err != nil {
+		return nil, err
 	}
 
 	reqTotal := prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -189,7 +191,7 @@ func New(cfg Config, logger *slog.Logger) (*Server, error) {
 		cfg:          cfg,
 		logger:       logger,
 		specMgr:      openapi.NewManager(cfg.SpecCacheTTL),
-		store:        historyStore,
+		store:        sqliteStore,
 		templates:    tmpl,
 		urlImporter:  newURLImporter(cfg.ImportTimeout, cfg.UploadLimit),
 		reqTotal:     reqTotal,
@@ -219,6 +221,8 @@ func (s *Server) Start(ctx context.Context) error {
 	mux.HandleFunc("GET /history/job", s.handleHistoryJob)
 
 	mux.HandleFunc("POST /api/v1/generate", s.handleAPIGenerate)
+	mux.HandleFunc("GET /api/v1/directives", s.handleAPIDirectives)
+	mux.HandleFunc("GET /api/v1/specs", s.handleAPIListSpecs)
 	mux.HandleFunc("POST /api/v1/specs", s.handleAPIImportSpec)
 	mux.HandleFunc("POST /api/v1/specs/import-url", s.handleAPIImportSpecURL)
 	mux.HandleFunc("GET /api/v1/specs/{specId}/operations", s.handleAPISpecOperations)
@@ -244,6 +248,7 @@ func (s *Server) Start(ctx context.Context) error {
 
 	s.ready.Store(true)
 	s.logger.Info("server starting", "addr", s.cfg.Addr, "persistence", s.store.Enabled())
+	s.logStartupGuide(ctx)
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -264,6 +269,60 @@ func (s *Server) Start(ctx context.Context) error {
 		_ = s.store.Close()
 		return err
 	}
+}
+
+func (s *Server) logStartupGuide(ctx context.Context) {
+	baseURL := startupBaseURL(s.cfg.Addr)
+	setupRequired := true
+
+	startupCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	specs, err := s.store.ListSpecs(startupCtx, 1)
+	if err != nil {
+		s.logger.Warn("startup setup check failed", "error", err)
+	} else {
+		setupRequired = len(specs) == 0
+	}
+
+	if setupRequired {
+		s.logger.Info("testforge startup guide",
+			"step1", "Open "+baseURL+"/ in a browser",
+			"step2", "Import your first OpenAPI/Swagger spec (Upload, Paste, or URL)",
+			"step3", "Select an operation and generate deterministic payloads",
+			"apiImport", "POST "+baseURL+"/api/v1/specs",
+			"apiGenerate", "POST "+baseURL+"/api/v1/generate",
+			"apiDirectives", "GET "+baseURL+"/api/v1/directives",
+		)
+		return
+	}
+
+	s.logger.Info("testforge startup guide",
+		"status", "Configured specs found",
+		"ui", baseURL+"/",
+		"history", baseURL+"/history",
+		"operations", baseURL+"/api/v1/specs/{specId}/operations",
+		"generate", baseURL+"/api/v1/generate",
+	)
+}
+
+func startupBaseURL(addr string) string {
+	host := strings.TrimSpace(addr)
+	if host == "" {
+		return "http://localhost:8089"
+	}
+	if strings.HasPrefix(host, ":") {
+		return "http://localhost" + host
+	}
+	if strings.HasPrefix(host, "0.0.0.0:") {
+		return "http://localhost:" + strings.TrimPrefix(host, "0.0.0.0:")
+	}
+	if strings.HasPrefix(host, "[::]:") {
+		return "http://localhost:" + strings.TrimPrefix(host, "[::]:")
+	}
+	if strings.HasPrefix(host, "http://") || strings.HasPrefix(host, "https://") {
+		return host
+	}
+	return "http://" + host
 }
 
 func (s *Server) runCleanup(ctx context.Context) {
@@ -297,29 +356,40 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
-	s.renderTemplate(w, "home.html", homeData{PersistenceEnabled: s.store.Enabled()})
+	specs, err := s.store.ListSpecs(r.Context(), 200)
+	if err != nil {
+		s.renderTemplate(w, "home.html", homeData{
+			Error:         fmt.Sprintf("failed to load configured specs: %v", err),
+			SetupRequired: true,
+		})
+		return
+	}
+	s.renderTemplate(w, "home.html", homeData{
+		SetupRequired: len(specs) == 0,
+		Specs:         specs,
+	})
 }
 
 func (s *Server) handleImportUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.UploadLimit)
 	if err := r.ParseMultipartForm(s.cfg.UploadLimit); err != nil {
-		s.renderTemplate(w, "home.html", homeData{Error: fmt.Sprintf("upload parse error: %v", err), PersistenceEnabled: s.store.Enabled()})
+		s.renderTemplate(w, "home.html", homeData{Error: fmt.Sprintf("upload parse error: %v", err)})
 		return
 	}
 	file, header, err := r.FormFile("specFile")
 	if err != nil {
-		s.renderTemplate(w, "home.html", homeData{Error: "spec file is required", PersistenceEnabled: s.store.Enabled()})
+		s.renderTemplate(w, "home.html", homeData{Error: "spec file is required"})
 		return
 	}
 	defer file.Close()
 
 	raw, err := io.ReadAll(io.LimitReader(file, s.cfg.UploadLimit+1))
 	if err != nil {
-		s.renderTemplate(w, "home.html", homeData{Error: fmt.Sprintf("read file failed: %v", err), PersistenceEnabled: s.store.Enabled()})
+		s.renderTemplate(w, "home.html", homeData{Error: fmt.Sprintf("read file failed: %v", err)})
 		return
 	}
 	if int64(len(raw)) > s.cfg.UploadLimit {
-		s.renderTemplate(w, "home.html", homeData{Error: "file exceeds 5MB", PersistenceEnabled: s.store.Enabled()})
+		s.renderTemplate(w, "home.html", homeData{Error: "file exceeds 5MB"})
 		return
 	}
 
@@ -328,17 +398,17 @@ func (s *Server) handleImportUpload(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleImportPaste(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		s.renderTemplate(w, "home.html", homeData{Error: fmt.Sprintf("parse form: %v", err), PersistenceEnabled: s.store.Enabled()})
+		s.renderTemplate(w, "home.html", homeData{Error: fmt.Sprintf("parse form: %v", err)})
 		return
 	}
 	name := strings.TrimSpace(r.FormValue("name"))
 	raw := []byte(r.FormValue("specText"))
 	if len(strings.TrimSpace(string(raw))) == 0 {
-		s.renderTemplate(w, "home.html", homeData{Error: "spec text is required", PersistenceEnabled: s.store.Enabled()})
+		s.renderTemplate(w, "home.html", homeData{Error: "spec text is required"})
 		return
 	}
 	if int64(len(raw)) > s.cfg.UploadLimit {
-		s.renderTemplate(w, "home.html", homeData{Error: "pasted spec exceeds 5MB", PersistenceEnabled: s.store.Enabled()})
+		s.renderTemplate(w, "home.html", homeData{Error: "pasted spec exceeds 5MB"})
 		return
 	}
 	if name == "" {
@@ -349,13 +419,13 @@ func (s *Server) handleImportPaste(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleImportURL(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		s.renderTemplate(w, "home.html", homeData{Error: fmt.Sprintf("parse form: %v", err), PersistenceEnabled: s.store.Enabled()})
+		s.renderTemplate(w, "home.html", homeData{Error: fmt.Sprintf("parse form: %v", err)})
 		return
 	}
 	specURL := strings.TrimSpace(r.FormValue("specURL"))
 	name := strings.TrimSpace(r.FormValue("name"))
 	if specURL == "" {
-		s.renderTemplate(w, "home.html", homeData{Error: "URL is required", PersistenceEnabled: s.store.Enabled()})
+		s.renderTemplate(w, "home.html", homeData{Error: "URL is required"})
 		return
 	}
 	if name == "" {
@@ -364,7 +434,7 @@ func (s *Server) handleImportURL(w http.ResponseWriter, r *http.Request) {
 
 	raw, err := s.urlImporter.Import(r.Context(), specURL)
 	if err != nil {
-		s.renderTemplate(w, "home.html", homeData{Error: err.Error(), PersistenceEnabled: s.store.Enabled()})
+		s.renderTemplate(w, "home.html", homeData{Error: err.Error()})
 		return
 	}
 	s.handleImportedSpec(w, r, name, raw)
@@ -373,7 +443,7 @@ func (s *Server) handleImportURL(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleImportedSpec(w http.ResponseWriter, r *http.Request, name string, raw []byte) {
 	spec, err := s.specMgr.PutFromBytes(name, raw)
 	if err != nil {
-		s.renderTemplate(w, "home.html", homeData{Error: err.Error(), PersistenceEnabled: s.store.Enabled()})
+		s.renderTemplate(w, "home.html", homeData{Error: err.Error()})
 		return
 	}
 	if s.store.Enabled() {
@@ -389,6 +459,10 @@ func (s *Server) handleOperations(w http.ResponseWriter, r *http.Request) {
 	showAll := r.URL.Query().Get("showAll") == "1"
 	if specID == "" {
 		s.renderTemplate(w, "operations.html", operationsData{Error: "specId is required"})
+		return
+	}
+	if err := s.ensureSpecLoaded(r.Context(), specID); err != nil {
+		s.renderTemplate(w, "operations.html", operationsData{Error: err.Error()})
 		return
 	}
 	spec, ok := s.specMgr.Get(specID)
@@ -453,27 +527,64 @@ func (s *Server) handleGeneratePage(w http.ResponseWriter, r *http.Request) {
 	method := r.URL.Query().Get("method")
 	path := r.URL.Query().Get("path")
 
+	if strings.TrimSpace(specID) != "" {
+		if err := s.ensureSpecLoaded(r.Context(), specID); err != nil {
+			s.renderTemplate(w, "generate.html", generatePageData{
+				Error:                    err.Error(),
+				Strict:                   true,
+				Count:                    1,
+				Locale:                   "en-AU",
+				PersistenceEnabled:       s.store.Enabled(),
+				DirectiveDefinitions:     directives.Definitions(),
+				DirectivesJSON:           "[]",
+				DirectiveDefinitionsJSON: directiveDefinitionsJSON(),
+			})
+			return
+		}
+	}
+
 	spec, opMeta, _, err := s.specMgr.ResolveRequestSchema(specID, opID, method, path, "application/json")
 	if err != nil {
-		s.renderTemplate(w, "generate.html", generatePageData{Error: err.Error(), Strict: true, Count: 1, Locale: "en-AU", PersistenceEnabled: s.store.Enabled()})
+		s.renderTemplate(w, "generate.html", generatePageData{
+			Error:                    err.Error(),
+			Strict:                   true,
+			Count:                    1,
+			Locale:                   "en-AU",
+			PersistenceEnabled:       s.store.Enabled(),
+			DirectiveDefinitions:     directives.Definitions(),
+			DirectivesJSON:           "[]",
+			DirectiveDefinitionsJSON: directiveDefinitionsJSON(),
+		})
 		return
 	}
 
 	data := generatePageData{
-		SpecID:             spec.ID,
-		Operation:          *opMeta,
-		Count:              1,
-		Seed:               12345,
-		Strict:             true,
-		Locale:             "en-AU",
-		PersistenceEnabled: s.store.Enabled(),
+		SpecID:                   spec.ID,
+		Operation:                *opMeta,
+		Count:                    1,
+		Seed:                     12345,
+		Strict:                   true,
+		Locale:                   "en-AU",
+		PersistenceEnabled:       s.store.Enabled(),
+		DirectiveDefinitions:     directives.Definitions(),
+		DirectivesJSON:           "[]",
+		DirectiveDefinitionsJSON: directiveDefinitionsJSON(),
 	}
 	s.renderTemplate(w, "generate.html", data)
 }
 
 func (s *Server) handleGeneratePageSubmit(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		s.renderTemplate(w, "generate.html", generatePageData{Error: err.Error(), Strict: true, Count: 1, Locale: "en-AU", PersistenceEnabled: s.store.Enabled()})
+		s.renderTemplate(w, "generate.html", generatePageData{
+			Error:                    err.Error(),
+			Strict:                   true,
+			Count:                    1,
+			Locale:                   "en-AU",
+			PersistenceEnabled:       s.store.Enabled(),
+			DirectiveDefinitions:     directives.Definitions(),
+			DirectivesJSON:           "[]",
+			DirectiveDefinitionsJSON: directiveDefinitionsJSON(),
+		})
 		return
 	}
 
@@ -498,10 +609,6 @@ func (s *Server) handleGeneratePageSubmit(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
-	if !s.store.Enabled() {
-		s.renderTemplate(w, "history.html", historyData{Error: "Persistence disabled. Set ENABLE_PERSISTENCE=true to enable history."})
-		return
-	}
 	jobs, err := s.store.ListJobs(r.Context(), 200)
 	if err != nil {
 		s.renderTemplate(w, "history.html", historyData{Error: err.Error()})
@@ -511,10 +618,6 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHistoryDelete(w http.ResponseWriter, r *http.Request) {
-	if !s.store.Enabled() {
-		http.Redirect(w, r, "/history", http.StatusSeeOther)
-		return
-	}
 	if err := r.ParseForm(); err != nil {
 		http.Redirect(w, r, "/history", http.StatusSeeOther)
 		return
@@ -527,10 +630,6 @@ func (s *Server) handleHistoryDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHistoryJob(w http.ResponseWriter, r *http.Request) {
-	if !s.store.Enabled() {
-		s.renderTemplate(w, "job.html", jobData{Error: "Persistence disabled"})
-		return
-	}
 	id := r.URL.Query().Get("jobId")
 	job, err := s.store.GetJob(r.Context(), id)
 	if err != nil {
@@ -565,6 +664,12 @@ func (s *Server) handleAPIGenerate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, generateResponse{Payloads: res.Payloads, Warnings: res.Warnings, Meta: res.Meta, JobID: jobID})
+}
+
+func (s *Server) handleAPIDirectives(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"directives": directives.Definitions(),
+	})
 }
 
 func (s *Server) handleAPIImportSpec(w http.ResponseWriter, r *http.Request) {
@@ -643,6 +748,10 @@ func (s *Server) handleAPIImportSpecURL(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleAPISpecOperations(w http.ResponseWriter, r *http.Request) {
 	specID := r.PathValue("specId")
+	if err := s.ensureSpecLoaded(r.Context(), specID); err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
 	spec, ok := s.specMgr.Get(specID)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "spec not found or expired"})
@@ -656,11 +765,16 @@ func (s *Server) handleAPISpecOperations(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-func (s *Server) handleAPIListJobs(w http.ResponseWriter, r *http.Request) {
-	if !s.store.Enabled() {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "persistence disabled"})
+func (s *Server) handleAPIListSpecs(w http.ResponseWriter, r *http.Request) {
+	specs, err := s.store.ListSpecs(r.Context(), 200)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	writeJSON(w, http.StatusOK, map[string]any{"specs": specs})
+}
+
+func (s *Server) handleAPIListJobs(w http.ResponseWriter, r *http.Request) {
 	jobs, err := s.store.ListJobs(r.Context(), 200)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -670,10 +784,6 @@ func (s *Server) handleAPIListJobs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAPIGetJob(w http.ResponseWriter, r *http.Request) {
-	if !s.store.Enabled() {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "persistence disabled"})
-		return
-	}
 	id := r.PathValue("jobId")
 	job, err := s.store.GetJob(r.Context(), id)
 	if err != nil {
@@ -688,10 +798,6 @@ func (s *Server) handleAPIGetJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAPIGetJobPayloads(w http.ResponseWriter, r *http.Request) {
-	if !s.store.Enabled() {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "persistence disabled"})
-		return
-	}
 	id := r.PathValue("jobId")
 	payloads, err := s.store.GetPayloads(r.Context(), id)
 	if err != nil {
@@ -706,10 +812,6 @@ func (s *Server) handleAPIGetJobPayloads(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleAPIDeleteJob(w http.ResponseWriter, r *http.Request) {
-	if !s.store.Enabled() {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "persistence disabled"})
-		return
-	}
 	id := r.PathValue("jobId")
 	err := s.store.DeleteJob(r.Context(), id)
 	if err != nil {
@@ -726,6 +828,9 @@ func (s *Server) handleAPIDeleteJob(w http.ResponseWriter, r *http.Request) {
 func (s *Server) executeGenerate(ctx context.Context, req generateRequest) (generate.Result, *openapi.Operation, string, error) {
 	if strings.TrimSpace(req.SpecID) == "" {
 		return generate.Result{}, nil, "", fmt.Errorf("specId is required")
+	}
+	if err := s.ensureSpecLoaded(ctx, req.SpecID); err != nil {
+		return generate.Result{}, nil, "", err
 	}
 	if req.Count == 0 {
 		req.Count = 1
@@ -747,11 +852,12 @@ func (s *Server) executeGenerate(ctx context.Context, req generateRequest) (gene
 	}
 
 	res, err := generate.Generate(schema, generate.Options{
-		Count:     req.Count,
-		Seed:      req.Seed,
-		Strict:    strict,
-		Locale:    req.Locale,
-		Overrides: req.Overrides,
+		Count:      req.Count,
+		Seed:       req.Seed,
+		Strict:     strict,
+		Locale:     req.Locale,
+		Directives: req.Directives,
+		Overrides:  req.Overrides,
 	})
 	if err != nil {
 		return generate.Result{}, nil, "", err
@@ -800,6 +906,10 @@ func (s *Server) buildGenerateRequestFromForm(r *http.Request) (generateRequest,
 	save := r.FormValue("save") == "on"
 
 	overrides := readOverridesFromForm(r)
+	directivesRows := make([]directives.Directive, 0)
+	if r.FormValue("useDirectives") == "on" {
+		directivesRows = readDirectivesFromForm(r)
+	}
 	strictCopy := strict
 	req := generateRequest{
 		SpecID:      specID,
@@ -812,17 +922,22 @@ func (s *Server) buildGenerateRequestFromForm(r *http.Request) (generateRequest,
 		Locale:      locale,
 		ContentType: contentType,
 		Save:        save,
+		Directives:  directivesRows,
 		Overrides:   overrides,
 	}
 
 	pageData := generatePageData{
-		SpecID:             specID,
-		Count:              count,
-		Seed:               seed,
-		Strict:             strict,
-		Locale:             locale,
-		Overrides:          overrides,
-		PersistenceEnabled: s.store.Enabled(),
+		SpecID:                   specID,
+		Count:                    count,
+		Seed:                     seed,
+		Strict:                   strict,
+		Locale:                   locale,
+		Directives:               directivesRows,
+		DirectivesJSON:           directivesRowsJSON(directivesRows),
+		Overrides:                overrides,
+		PersistenceEnabled:       s.store.Enabled(),
+		DirectiveDefinitions:     directives.Definitions(),
+		DirectiveDefinitionsJSON: directiveDefinitionsJSON(),
 		Operation: openapi.Operation{
 			OperationID: opID,
 			Method:      method,
@@ -853,6 +968,32 @@ func readOverridesFromForm(r *http.Request) []override.Override {
 			continue
 		}
 		out = append(out, override.Override{Path: path, Type: typ, Value: value})
+	}
+	return out
+}
+
+func readDirectivesFromForm(r *http.Request) []directives.Directive {
+	paths := r.Form["directive_path"]
+	kinds := r.Form["directive_kind"]
+	paramsJSON := r.Form["directive_params_json"]
+	maxLen := maxInt(len(paths), len(kinds), len(paramsJSON))
+	out := make([]directives.Directive, 0)
+	for i := 0; i < maxLen; i++ {
+		path := strings.TrimSpace(getAt(paths, i))
+		kind := strings.TrimSpace(getAt(kinds, i))
+		rawParams := strings.TrimSpace(getAt(paramsJSON, i))
+		if path == "" || kind == "" {
+			continue
+		}
+		d := directives.Directive{Path: path, Kind: directives.Kind(kind)}
+		if rawParams != "" {
+			if err := json.Unmarshal([]byte(rawParams), &d); err != nil {
+				continue
+			}
+			d.Path = path
+			d.Kind = directives.Kind(kind)
+		}
+		out = append(out, d)
 	}
 	return out
 }
@@ -976,6 +1117,47 @@ func nonEmpty(a, b string) string {
 	return b
 }
 
+func directiveDefinitionsJSON() string {
+	b, err := json.Marshal(directives.Definitions())
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func directivesRowsJSON(rows []directives.Directive) string {
+	b, err := json.Marshal(rows)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func (s *Server) ensureSpecLoaded(ctx context.Context, specID string) error {
+	if strings.TrimSpace(specID) == "" {
+		return fmt.Errorf("specId is required")
+	}
+	if _, ok := s.specMgr.Get(specID); ok {
+		return nil
+	}
+
+	meta, raw, err := s.store.GetSpecRaw(ctx, specID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("spec not found: %s", specID)
+		}
+		return fmt.Errorf("load spec failed: %w", err)
+	}
+	loaded, err := s.specMgr.PutFromBytes(nonEmpty(meta.Name, meta.Title), raw)
+	if err != nil {
+		return fmt.Errorf("restore spec failed: %w", err)
+	}
+	if loaded.ID != specID {
+		return fmt.Errorf("spec id mismatch during restore: requested=%s restored=%s", specID, loaded.ID)
+	}
+	return nil
+}
+
 func LoadConfigFromEnv() Config {
 	port := strings.TrimSpace(os.Getenv("PORT"))
 	if port == "" {
@@ -984,18 +1166,16 @@ func LoadConfigFromEnv() Config {
 	if !strings.HasPrefix(port, ":") {
 		port = ":" + port
 	}
-	persistenceEnabled := strings.EqualFold(strings.TrimSpace(os.Getenv("ENABLE_PERSISTENCE")), "true")
 	dbPath := strings.TrimSpace(os.Getenv("TESTFORGE_DB_PATH"))
 	if dbPath == "" {
 		dbPath = "./data/testforge.db"
 	}
 	return Config{
-		Addr:               port,
-		UploadLimit:        defaultUploadLimit,
-		ImportTimeout:      5 * time.Second,
-		SpecCacheTTL:       30 * time.Minute,
-		PersistenceEnabled: persistenceEnabled,
-		DBPath:             dbPath,
-		HistoryTTL:         7 * 24 * time.Hour,
+		Addr:          port,
+		UploadLimit:   defaultUploadLimit,
+		ImportTimeout: 5 * time.Second,
+		SpecCacheTTL:  30 * time.Minute,
+		DBPath:        dbPath,
+		HistoryTTL:    7 * 24 * time.Hour,
 	}
 }

@@ -23,9 +23,19 @@ type JobWithPayloads struct {
 	Payloads []string `json:"payloads"`
 }
 
+type Spec struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Version   string    `json:"version"`
+	Title     string    `json:"title"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 type Store interface {
 	Enabled() bool
 	SaveSpec(ctx context.Context, id, name, version, title string, raw []byte) error
+	ListSpecs(ctx context.Context, limit int) ([]Spec, error)
+	GetSpecRaw(ctx context.Context, id string) (Spec, []byte, error)
 	SaveJob(ctx context.Context, job Job, payloads []string) error
 	ListJobs(ctx context.Context, limit int) ([]Job, error)
 	GetJob(ctx context.Context, id string) (Job, error)
@@ -40,6 +50,10 @@ type NoopStore struct{}
 func (NoopStore) Enabled() bool { return false }
 func (NoopStore) SaveSpec(context.Context, string, string, string, string, []byte) error {
 	return nil
+}
+func (NoopStore) ListSpecs(context.Context, int) ([]Spec, error) { return []Spec{}, nil }
+func (NoopStore) GetSpecRaw(context.Context, string) (Spec, []byte, error) {
+	return Spec{}, nil, ErrNotFound
 }
 func (NoopStore) SaveJob(context.Context, Job, []string) error { return nil }
 func (NoopStore) ListJobs(context.Context, int) ([]Job, error) { return []Job{}, nil }
