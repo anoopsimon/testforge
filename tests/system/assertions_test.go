@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 
@@ -54,6 +55,61 @@ func assertOverrideAppliedField(t *testing.T, payload any, fieldName, expected s
 	}
 	if v != expected {
 		t.Fatalf("override not applied, expected %s=%q got=%q", fieldName, expected, v)
+	}
+}
+
+func assertStringFieldEndsWith(t *testing.T, payload any, fieldName, suffix string) string {
+	t.Helper()
+	m, ok := payload.(map[string]any)
+	if !ok {
+		t.Fatalf("payload root is not object")
+	}
+	v, ok := m[fieldName].(string)
+	if !ok {
+		t.Fatalf("payload %s missing or not string", fieldName)
+	}
+	if !strings.HasSuffix(v, suffix) {
+		t.Fatalf("expected %s suffix %q, got %q", fieldName, suffix, v)
+	}
+	return v
+}
+
+func assertStringFieldOneOf(t *testing.T, payload any, fieldName string, allowed []string) {
+	t.Helper()
+	m, ok := payload.(map[string]any)
+	if !ok {
+		t.Fatalf("payload root is not object")
+	}
+	v, ok := m[fieldName].(string)
+	if !ok {
+		t.Fatalf("payload %s missing or not string", fieldName)
+	}
+	for _, candidate := range allowed {
+		if v == candidate {
+			return
+		}
+	}
+	t.Fatalf("field %s=%q not in allowed set %v", fieldName, v, allowed)
+}
+
+func assertDateTimeFieldWithinDays(t *testing.T, payload any, fieldName string, now time.Time, minDays, maxDays int) {
+	t.Helper()
+	m, ok := payload.(map[string]any)
+	if !ok {
+		t.Fatalf("payload root is not object")
+	}
+	raw, ok := m[fieldName].(string)
+	if !ok {
+		t.Fatalf("payload %s missing or not string", fieldName)
+	}
+	got, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		t.Fatalf("field %s not RFC3339: %q", fieldName, raw)
+	}
+	minBound := now.AddDate(0, 0, minDays)
+	maxBound := now.AddDate(0, 0, maxDays)
+	if got.Before(minBound) || got.After(maxBound) {
+		t.Fatalf("field %s=%s out of bounds [%s, %s]", fieldName, got.Format(time.RFC3339), minBound.Format(time.RFC3339), maxBound.Format(time.RFC3339))
 	}
 }
 

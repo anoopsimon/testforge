@@ -26,8 +26,10 @@ type generateResponse struct {
 	Payloads []string `json:"payloads"`
 	Warnings []string `json:"warnings"`
 	Meta     struct {
-		GeneratedAt      string `json:"generatedAt"`
-		OverridesApplied int    `json:"overridesApplied"`
+		GeneratedAt       string   `json:"generatedAt"`
+		DirectivesApplied int      `json:"directivesApplied"`
+		DirectiveWarnings []string `json:"directiveWarnings"`
+		OverridesApplied  int      `json:"overridesApplied"`
 	} `json:"meta"`
 }
 

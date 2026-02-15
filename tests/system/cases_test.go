@@ -79,3 +79,13 @@ func systemSpecCases() []specCase {
 		},
 	}
 }
+
+func directiveSpecCases() []specCase {
+	out := make([]specCase, 0)
+	for _, tc := range systemSpecCases() {
+		if tc.MeaningfulProfile == "customer" {
+			out = append(out, tc)
+		}
+	}
+	return out
+}
