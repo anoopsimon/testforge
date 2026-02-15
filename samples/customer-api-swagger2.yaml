@@ -14,7 +14,7 @@ paths:
           required: true
           schema:
             type: object
-            required: [userId, firstName, lastName, email, amount, currency]
+            required: [userId, firstName, lastName, email, amount, currency, status, startDate]
             properties:
               userId:
                 type: string
@@ -44,6 +44,12 @@ paths:
               currency:
                 type: string
                 enum: [AUD, NZD]
+              status:
+                type: string
+                enum: [ACTIVE, PENDING]
+              startDate:
+                type: string
+                format: date-time
               payment:
                 oneOf:
                   - type: object

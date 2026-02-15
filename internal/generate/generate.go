@@ -15,22 +15,26 @@ import (
 	"github.com/brianvoe/gofakeit/v7"
 	"github.com/getkin/kin-openapi/openapi3"
 
+	"testforge/internal/directives"
 	"testforge/internal/format"
 	"testforge/internal/override"
 	"testforge/internal/validate"
 )
 
 type Options struct {
-	Count     int                 `json:"count"`
-	Seed      int64               `json:"seed"`
-	Strict    bool                `json:"strict"`
-	Locale    string              `json:"locale"`
-	Overrides []override.Override `json:"overrides"`
+	Count      int                    `json:"count"`
+	Seed       int64                  `json:"seed"`
+	Strict     bool                   `json:"strict"`
+	Locale     string                 `json:"locale"`
+	Directives []directives.Directive `json:"directives"`
+	Overrides  []override.Override    `json:"overrides"`
 }
 
 type Meta struct {
-	GeneratedAt      time.Time `json:"generatedAt"`
-	OverridesApplied int       `json:"overridesApplied"`
+	GeneratedAt       time.Time `json:"generatedAt"`
+	DirectivesApplied int       `json:"directivesApplied"`
+	OverridesApplied  int       `json:"overridesApplied"`
+	DirectiveWarnings []string  `json:"directiveWarnings"`
 }
 
 type Result struct {
@@ -78,8 +82,10 @@ func Generate(schema *openapi3.SchemaRef, opts Options) (Result, error) {
 		Warnings: make([]string, 0),
 		Meta: Meta{
 			GeneratedAt: time.Now().UTC(),
+			DirectiveWarnings: make([]string, 0),
 		},
 	}
+	batchState := directives.NewBatchState()
 
 	attemptLimit := 1
 	if !opts.Strict {
@@ -88,15 +94,37 @@ func Generate(schema *openapi3.SchemaRef, opts Options) (Result, error) {
 
 	for i := 0; i < opts.Count; i++ {
 		var (
-			generated any
-			lastErr   error
-			applied   int
-			success   bool
+			generated          any
+			lastErr            error
+			overridesApplied   int
+			directivesApplied  int
+			directiveWarnings  []string
+			success            bool
 		)
 
 		for attempt := 0; attempt < attemptLimit; attempt++ {
 			ctx := newContext(opts.Seed, i, attempt)
 			generated = generateFromSchema(schema, "", ctx)
+
+			if len(opts.Directives) > 0 {
+				updated, appliedCount, warnings, err := directives.ApplyDirectives(generated, opts.Directives, directives.ApplyCtx{
+					Strict:       opts.Strict,
+					RNG:          ctx.rng,
+					PayloadIndex: i,
+					BatchState:   batchState,
+					Now:          time.Now(),
+				})
+				directiveWarnings = warnings
+				if err != nil {
+					lastErr = fmt.Errorf("directive failure: %w", err)
+					if opts.Strict {
+						break
+					}
+					continue
+				}
+				generated = updated
+				directivesApplied = appliedCount
+			}
 
 			if len(opts.Overrides) > 0 {
 				updated, appliedCount, err := override.Apply(generated, opts.Overrides)
@@ -108,7 +136,7 @@ func Generate(schema *openapi3.SchemaRef, opts Options) (Result, error) {
 					continue
 				}
 				generated = updated
-				applied = appliedCount
+				overridesApplied = appliedCount
 			}
 
 			if err := validate.PayloadAgainstSchema(schema, generated); err != nil {
@@ -129,7 +157,11 @@ func Generate(schema *openapi3.SchemaRef, opts Options) (Result, error) {
 			}
 
 			res.Payloads = append(res.Payloads, payload)
-			res.Meta.OverridesApplied += applied
+			res.Meta.DirectivesApplied += directivesApplied
+			res.Meta.OverridesApplied += overridesApplied
+			if len(directiveWarnings) > 0 {
+				res.Meta.DirectiveWarnings = append(res.Meta.DirectiveWarnings, directiveWarnings...)
+			}
 			success = true
 			break
 		}
