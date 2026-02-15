@@ -160,3 +160,79 @@ func TestOperationJSONSupportReasons(t *testing.T) {
 		t.Fatalf("expected no-request-body reason, got %q", getInv.JSONSupportReason)
 	}
 }
+
+func TestResolveRequestSchema_JSONMediaTypesWithParametersAndSuffix(t *testing.T) {
+	raw := []byte(`{
+  "openapi": "3.0.1",
+  "info": {"title":"Media Type Params","version":"v1"},
+  "paths": {
+    "/items": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json; v=1.0": {
+              "schema": {
+                "type":"object",
+                "required":["name"],
+                "properties":{"name":{"type":"string"}}
+              }
+            },
+            "application/*+json; v=1.0": {
+              "schema": {
+                "type":"object",
+                "required":["name"],
+                "properties":{"name":{"type":"string"}}
+              }
+            },
+            "text/json; v=1.0": {
+              "schema": {
+                "type":"object",
+                "required":["name"],
+                "properties":{"name":{"type":"string"}}
+              }
+            }
+          }
+        },
+        "responses": {"200":{"description":"ok"}}
+      }
+    }
+  }
+}`)
+
+	mgr := NewManager(30 * time.Minute)
+	spec, err := mgr.PutFromBytes("media-types", raw)
+	if err != nil {
+		t.Fatalf("PutFromBytes failed: %v", err)
+	}
+
+	var postOp Operation
+	found := false
+	for _, op := range spec.Operations {
+		if op.Method == "POST" && op.Path == "/items" {
+			postOp = op
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("post /items operation not found")
+	}
+	if !postOp.HasJSONBody {
+		t.Fatalf("expected post /items to be recognized as json-compatible, reason=%q contentTypes=%v", postOp.JSONSupportReason, postOp.ContentTypes)
+	}
+	if postOp.JSONSupportReason != "" {
+		t.Fatalf("expected empty reason for json-supported operation, got %q", postOp.JSONSupportReason)
+	}
+
+	_, _, schema, err := mgr.ResolveRequestSchema(spec.ID, "", "POST", "/items", "application/json")
+	if err != nil {
+		t.Fatalf("ResolveRequestSchema failed for application/json fallback: %v", err)
+	}
+	if schema == nil || schema.Value == nil {
+		t.Fatalf("expected request schema")
+	}
+	if _, ok := schema.Value.Properties["name"]; !ok {
+		t.Fatalf("expected name property")
+	}
+}

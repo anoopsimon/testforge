@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -149,22 +150,18 @@ func (m *Manager) ResolveRequestSchema(specID, operationID, method, path, conten
 	if contentType == "" {
 		contentType = "application/json"
 	}
+	if !isJSONMediaType(contentType) {
+		return sp, &opMeta, nil, &Error{Code: ErrCodeUnsupportedContent, Message: "UNSUPPORTED_CONTENT_TYPE"}
+	}
 
-	media, ok := content[contentType]
+	media, _, ok := pickBestMediaType(content, contentType)
 	if !ok {
 		if xmlOnly(content) {
 			return sp, &opMeta, nil, &Error{Code: ErrCodeUnsupportedContent, Message: "UNSUPPORTED_CONTENT_TYPE"}
 		}
-		if mediaJSON, ok := content["application/json"]; ok {
-			return sp, &opMeta, mediaJSON.Schema, nil
-		}
 		return sp, &opMeta, nil, &Error{Code: ErrCodeUnsupportedContent, Message: "UNSUPPORTED_CONTENT_TYPE"}
 	}
-
-	if !strings.EqualFold(contentType, "application/json") {
-		return sp, &opMeta, nil, &Error{Code: ErrCodeUnsupportedContent, Message: "UNSUPPORTED_CONTENT_TYPE"}
-	}
-	if media.Schema == nil {
+	if media == nil || media.Schema == nil {
 		return sp, &opMeta, nil, &Error{Code: ErrCodeMissingRequestBody, Message: "json request schema not found"}
 	}
 	return sp, &opMeta, media.Schema, nil
@@ -235,7 +232,7 @@ func listOperations(doc *openapi3.T) []Operation {
 			if op.RequestBody != nil && op.RequestBody.Value != nil {
 				for ct := range op.RequestBody.Value.Content {
 					contentTypes = append(contentTypes, ct)
-					if strings.EqualFold(ct, "application/json") {
+					if isJSONMediaType(ct) {
 						hasJSON = true
 					}
 				}
@@ -317,7 +314,7 @@ func xmlOnly(content openapi3.Content) bool {
 		return false
 	}
 	for ct := range content {
-		if strings.EqualFold(ct, "application/json") {
+		if isJSONMediaType(ct) {
 			return false
 		}
 		if !strings.Contains(strings.ToLower(ct), "xml") {
@@ -325,6 +322,77 @@ func xmlOnly(content openapi3.Content) bool {
 		}
 	}
 	return true
+}
+
+func normalizeMediaType(contentType string) string {
+	ct := strings.TrimSpace(strings.ToLower(contentType))
+	if idx := strings.Index(ct, ";"); idx >= 0 {
+		ct = strings.TrimSpace(ct[:idx])
+	}
+	return ct
+}
+
+func isJSONMediaType(contentType string) bool {
+	base := normalizeMediaType(contentType)
+	switch {
+	case base == "application/json":
+		return true
+	case base == "text/json":
+		return true
+	case strings.HasSuffix(base, "+json"):
+		return true
+	default:
+		return false
+	}
+}
+
+func pickBestMediaType(content openapi3.Content, requested string) (*openapi3.MediaType, string, bool) {
+	if len(content) == 0 {
+		return nil, "", false
+	}
+	requestedBase := normalizeMediaType(requested)
+	bestScore := math.MinInt32
+	var (
+		bestMedia *openapi3.MediaType
+		bestType  string
+	)
+
+	for ct, media := range content {
+		if !isJSONMediaType(ct) {
+			continue
+		}
+		score := mediaTypeScore(ct, requested, requestedBase)
+		if score > bestScore {
+			bestScore = score
+			bestMedia = media
+			bestType = ct
+		}
+	}
+	if bestMedia == nil {
+		return nil, "", false
+	}
+	return bestMedia, bestType, true
+}
+
+func mediaTypeScore(candidate, requested, requestedBase string) int {
+	candidateRaw := strings.TrimSpace(strings.ToLower(candidate))
+	requestedRaw := strings.TrimSpace(strings.ToLower(requested))
+	candidateBase := normalizeMediaType(candidate)
+
+	switch {
+	case candidateRaw == requestedRaw:
+		return 1000
+	case candidateBase == requestedBase:
+		return 900
+	case requestedBase == "application/json" && candidateBase == "application/json":
+		return 800
+	case strings.HasSuffix(candidateBase, "+json"):
+		return 700
+	case candidateBase == "text/json":
+		return 600
+	default:
+		return 500
+	}
 }
 
 func specID(raw []byte) string {
