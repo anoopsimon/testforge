@@ -1,6 +1,5 @@
 APP_NAME=testforge
 BASE_URL?=http://localhost:8089
-ENABLE_PERSISTENCE?=false
 .DEFAULT_GOAL := help
 
 .PHONY: run test test-system tidy build docker-up docker-down \
@@ -25,8 +24,8 @@ tidy: ## Tidy go modules
 build: ## Build binary to ./bin/testforge
 	go build -o bin/$(APP_NAME) ./cmd/testforge
 
-infra-up: ## Start docker infra (detached); set ENABLE_PERSISTENCE=true to enable history
-	ENABLE_PERSISTENCE=$(ENABLE_PERSISTENCE) docker compose up --build -d
+infra-up: ## Start docker infra (detached)
+	docker compose up --build -d
 
 infra-down: ## Stop docker infra
 	docker compose down
