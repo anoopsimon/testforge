@@ -22,8 +22,13 @@
     {{end}}
 
     <section class="panel">
-      <h2 class="section-title">Import OpenAPI / Swagger</h2>
-      <p class="section-subtitle">Pick one source type. The form updates instantly to keep the screen focused.</p>
+      {{if .SetupRequired}}
+      <h2 class="section-title">First-Time Setup</h2>
+      <p class="section-subtitle">Import at least one API spec to configure TestForge for repeat generation runs.</p>
+      {{else}}
+      <h2 class="section-title">Add Another Spec</h2>
+      <p class="section-subtitle">Your setup is ready. You can add or update specs any time.</p>
+      {{end}}
 
       <div class="segmented" role="tablist" aria-label="Import type">
         <button type="button" data-mode-btn="upload" class="mode-btn active" aria-selected="true">Upload File</button>
@@ -57,10 +62,39 @@
       </div>
     </section>
 
+    {{if .Specs}}
+    <section class="panel">
+      <h2 class="section-title">Configured Specs</h2>
+      <p class="section-subtitle">Setup is complete. Select a spec to continue to operation selection.</p>
+      <div class="table-wrap" style="margin-top:0.7rem;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Version</th>
+              <th>Spec ID</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .Specs}}
+            <tr>
+              <td>{{if .Title}}{{.Title}}{{else}}{{.Name}}{{end}}</td>
+              <td class="mono">{{.Version}}</td>
+              <td class="mono">{{.ID}}</td>
+              <td><a class="btn primary" href="/operations?specId={{.ID}}">Open</a></td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {{end}}
+
     <footer class="meta-note">
       <div>Supported: Swagger 2.0, OpenAPI 3.0.x, OpenAPI 3.1.x</div>
       <div>URL import constraints: http/https only, 5s timeout, 5MB limit, SSRF protections enabled.</div>
-      <div>Persistence: {{if .PersistenceEnabled}}Enabled{{else}}Disabled (set ENABLE_PERSISTENCE=true){{end}}</div>
+      <div>Persistence: Required (SQLite at <code class="mono">./data/testforge.db</code> by default).</div>
     </footer>
   </main>
 

@@ -27,7 +27,7 @@
     {{end}}
 
     <section class="panel">
-      <form method="post" action="/generate" class="stack">
+      <form id="generate-form" method="post" action="/generate" class="stack">
         <input type="hidden" name="specId" value="{{.SpecID}}" />
         <input type="hidden" name="operationId" value="{{.Operation.OperationID}}" />
         <input type="hidden" name="method" value="{{.Operation.Method}}" />
@@ -47,6 +47,37 @@
           <label class="checkbox-row" style="margin-top: 1.45rem;">
             <input type="checkbox" name="strict" {{if .Strict}}checked{{end}} /> Strict validation
           </label>
+        </div>
+
+        <div class="stack">
+          <div class="row" style="justify-content: space-between;">
+            <label class="checkbox-row">
+              <input type="checkbox" id="use-directives" name="useDirectives" {{if .Directives}}checked{{end}} />
+              Use directives
+            </label>
+            <button type="button" id="add-directive" class="btn secondary">Add Directive</button>
+          </div>
+
+          <div id="directive-panel" class="stack">
+            <div class="alert warn" style="margin-bottom:0;">
+              Directives run after schema generation and before overrides. Later directives win for the same path.
+            </div>
+            <div id="directive-table" class="stack"></div>
+            <div class="panel" style="box-shadow:none;">
+              <h2 class="section-title" style="font-size:0.95rem;">Config Preview</h2>
+              <pre id="directive-config-preview" class="code-block" style="margin-top:0.6rem;"></pre>
+            </div>
+            <div class="panel" style="box-shadow:none;">
+              <div class="row" style="justify-content: space-between;">
+                <h2 class="section-title" style="font-size:0.95rem;">Generate Preview</h2>
+                <button type="button" id="preview-generate" class="btn secondary">Generate Preview</button>
+              </div>
+              <div id="preview-status" class="alert ok" style="display:none; margin-top:0.6rem;"></div>
+              <div id="preview-error" class="alert error" style="display:none; margin-top:0.6rem;"></div>
+              <div id="preview-warnings" class="alert warn" style="display:none; margin-top:0.6rem;"></div>
+              <pre id="preview-payload" class="code-block" style="display:none; margin-top:0.6rem;"></pre>
+            </div>
+          </div>
         </div>
 
         <div class="stack">
@@ -104,11 +135,34 @@
       <div class="row">
         <button type="button" class="btn secondary" onclick="copyAll()">Copy All</button>
         <button type="button" class="btn secondary" onclick="downloadAll()">Download All</button>
+        <button type="button" class="btn secondary" id="show-code-btn">Code</button>
+      </div>
+      <div id="code-panel" class="panel" style="display:none; box-shadow:none;">
+        <div class="row" style="justify-content: space-between;">
+          <div class="row">
+            <label class="field">Language
+              <select id="code-language" class="select">
+                <option value="curl">cURL</option>
+                <option value="node">Node.js (fetch)</option>
+                <option value="restassured">Java (Rest Assured)</option>
+                <option value="go">Go (net/http)</option>
+                <option value="xhr">Vanilla XHR</option>
+              </select>
+            </label>
+          </div>
+          <button type="button" class="btn secondary" id="copy-code-btn">Copy Code</button>
+        </div>
+        <pre id="code-sample" class="code-block" style="margin-top:0.65rem;"></pre>
       </div>
 
       {{if .Result.Warnings}}
       <div class="alert warn">
         {{range .Result.Warnings}}<div>{{.}}</div>{{end}}
+      </div>
+      {{end}}
+      {{if .Result.Meta.DirectiveWarnings}}
+      <div class="alert warn">
+        {{range .Result.Meta.DirectiveWarnings}}<div>{{.}}</div>{{end}}
       </div>
       {{end}}
 
@@ -128,7 +182,312 @@
     {{end}}
   </main>
 
+  <script id="directive-definitions-json" type="application/json">{{.DirectiveDefinitionsJSON}}</script>
+  <script id="initial-directives-json" type="application/json">{{.DirectivesJSON}}</script>
   <script>
+    const form = document.getElementById('generate-form');
+    const directivePanel = document.getElementById('directive-panel');
+    const useDirectives = document.getElementById('use-directives');
+    const addDirectiveBtn = document.getElementById('add-directive');
+    const directiveTable = document.getElementById('directive-table');
+    const configPreview = document.getElementById('directive-config-preview');
+    const previewBtn = document.getElementById('preview-generate');
+    const showCodeBtn = document.getElementById('show-code-btn');
+    const codePanel = document.getElementById('code-panel');
+    const codeLanguage = document.getElementById('code-language');
+    const codeSample = document.getElementById('code-sample');
+    const copyCodeBtn = document.getElementById('copy-code-btn');
+
+    function parseJSONScript(id, fallback) {
+      try {
+        const raw = document.getElementById(id)?.textContent || '';
+        if (!raw.trim()) return fallback;
+        return JSON.parse(raw);
+      } catch (_) {
+        return fallback;
+      }
+    }
+
+    function normalizeDirectiveDefinitions(raw) {
+      if (Array.isArray(raw)) {
+        return raw;
+      }
+      if (raw && Array.isArray(raw.directives)) {
+        return raw.directives;
+      }
+      if (typeof raw === 'string') {
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            return parsed;
+          }
+          if (parsed && Array.isArray(parsed.directives)) {
+            return parsed.directives;
+          }
+        } catch (_) {
+          return [];
+        }
+      }
+      return [];
+    }
+
+    function normalizeDirectives(raw) {
+      if (Array.isArray(raw)) {
+        return raw;
+      }
+      if (raw && Array.isArray(raw.directives)) {
+        return raw.directives;
+      }
+      if (typeof raw === 'string') {
+        try {
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (_) {
+          return [];
+        }
+      }
+      return [];
+    }
+
+    const directiveDefinitions = normalizeDirectiveDefinitions(parseJSONScript('directive-definitions-json', []));
+    const initialDirectives = normalizeDirectives(parseJSONScript('initial-directives-json', []));
+    const definitionByKind = {};
+    directiveDefinitions.forEach(d => { definitionByKind[d.kind] = d; });
+
+    function sortedKeys(obj) {
+      return Object.keys(obj || {}).sort((a, b) => a.localeCompare(b));
+    }
+
+    function coerceValue(raw, schema) {
+      const value = (raw || '').trim();
+      if (value === '') {
+        return undefined;
+      }
+      if (!schema) {
+        return value;
+      }
+      if (schema.enum && schema.enum.length > 0) {
+        if (value === 'true') return true;
+        if (value === 'false') return false;
+        const numeric = Number(value);
+        if (!Number.isNaN(numeric) && String(numeric) === value) return numeric;
+        return value;
+      }
+      switch (schema.type) {
+        case 'boolean':
+          return value === 'true';
+        case 'integer': {
+          const n = Number.parseInt(value, 10);
+          return Number.isNaN(n) ? undefined : n;
+        }
+        case 'number': {
+          const n = Number.parseFloat(value);
+          return Number.isNaN(n) ? undefined : n;
+        }
+        case 'array':
+        case 'object':
+          try {
+            return JSON.parse(value);
+          } catch (_) {
+            return undefined;
+          }
+        default:
+          return value;
+      }
+    }
+
+    function kindOptions(selected) {
+      return directiveDefinitions.map(def => {
+        const isSelected = selected === def.kind ? 'selected' : '';
+        return `<option value="${def.kind}" ${isSelected}>${def.kind}</option>`;
+      }).join('');
+    }
+
+    function fieldInput(key, schema, value) {
+      const safeValue = value === undefined || value === null ? '' : (typeof value === 'string' ? value : JSON.stringify(value));
+      const enumValues = Array.isArray(schema?.enum) ? schema.enum : null;
+      if (enumValues && enumValues.length > 0) {
+        const options = enumValues.map(v => {
+          const optionValue = String(v);
+          const selected = optionValue === String(safeValue) ? 'selected' : '';
+          return `<option value="${optionValue}" ${selected}>${optionValue}</option>`;
+        }).join('');
+        return `
+          <label class="field">${key}
+            <select class="select" data-param-key="${key}">
+              ${options}
+            </select>
+          </label>`;
+      }
+
+      if (schema?.type === 'array' || schema?.type === 'object') {
+        const stringValue = safeValue && safeValue !== '""' ? safeValue : '';
+        return `
+          <label class="field">${key} (JSON)
+            <textarea class="textarea" rows="2" data-param-key="${key}">${stringValue}</textarea>
+          </label>`;
+      }
+
+      if (schema?.type === 'boolean') {
+        const boolValue = String(safeValue || 'false');
+        return `
+          <label class="field">${key}
+            <select class="select" data-param-key="${key}">
+              <option value="true" ${boolValue === 'true' ? 'selected' : ''}>true</option>
+              <option value="false" ${boolValue !== 'true' ? 'selected' : ''}>false</option>
+            </select>
+          </label>`;
+      }
+
+      return `
+        <label class="field">${key}
+          <input class="input" data-param-key="${key}" value="${safeValue}" />
+        </label>`;
+    }
+
+    function renderDirectiveParams(row, directive) {
+      const kind = row.querySelector('select[name="directive_kind"]').value;
+      const def = definitionByKind[kind] || {};
+      const props = (def.paramsSchema && def.paramsSchema.properties) || {};
+      const paramsContainer = row.querySelector('.directive-params');
+      const keys = sortedKeys(props);
+      const source = directive || {};
+
+      if (keys.length === 0) {
+        paramsContainer.innerHTML = '<div class="section-subtitle">No parameters required.</div>';
+        row.querySelector('input[name="directive_params_json"]').value = '';
+        return;
+      }
+
+      paramsContainer.innerHTML = keys.map(key => fieldInput(key, props[key], source[key])).join('');
+      paramsContainer.querySelectorAll('[data-param-key]').forEach(el => {
+        el.addEventListener('input', () => syncDirectiveRow(row));
+        el.addEventListener('change', () => syncDirectiveRow(row));
+      });
+      syncDirectiveRow(row);
+    }
+
+    function collectDirectiveParams(row) {
+      const kind = row.querySelector('select[name="directive_kind"]').value;
+      const def = definitionByKind[kind] || {};
+      const props = (def.paramsSchema && def.paramsSchema.properties) || {};
+      const params = {};
+      row.querySelectorAll('[data-param-key]').forEach(el => {
+        const key = el.getAttribute('data-param-key');
+        const val = coerceValue(el.value, props[key]);
+        if (val !== undefined) {
+          params[key] = val;
+        }
+      });
+      return params;
+    }
+
+    function syncDirectiveRow(row) {
+      const params = collectDirectiveParams(row);
+      row.querySelector('input[name="directive_params_json"]').value = Object.keys(params).length === 0 ? '' : JSON.stringify(params);
+      syncConfigPreview();
+    }
+
+    function createDirectiveRow(seedDirective) {
+      const row = document.createElement('div');
+      row.className = 'panel';
+      row.style.boxShadow = 'none';
+      row.innerHTML = `
+        <div class="field-grid cols-4">
+          <label class="field">Path
+            <input name="directive_path" class="input" placeholder="$.email" />
+          </label>
+          <label class="field">Kind
+            <select name="directive_kind" class="select">${kindOptions(seedDirective?.kind)}</select>
+          </label>
+          <div class="field" style="justify-content:flex-end;">
+            <button type="button" class="btn danger directive-remove">Remove</button>
+          </div>
+        </div>
+        <input type="hidden" name="directive_params_json" />
+        <div class="directive-params field-grid cols-3"></div>
+      `;
+
+      const pathInput = row.querySelector('input[name="directive_path"]');
+      pathInput.value = seedDirective?.path || '';
+      pathInput.addEventListener('input', () => syncConfigPreview());
+      pathInput.addEventListener('change', () => syncConfigPreview());
+
+      const kindSelect = row.querySelector('select[name="directive_kind"]');
+      kindSelect.addEventListener('change', () => {
+        renderDirectiveParams(row, {});
+        syncConfigPreview();
+      });
+
+      row.querySelector('.directive-remove').addEventListener('click', () => {
+        row.remove();
+        syncConfigPreview();
+      });
+
+      renderDirectiveParams(row, seedDirective || {});
+      directiveTable.appendChild(row);
+      return row;
+    }
+
+    function getDirectivesFromUI() {
+      if (!useDirectives.checked) {
+        return [];
+      }
+      const rows = [...directiveTable.querySelectorAll('.panel')];
+      return rows.map(row => {
+        const path = row.querySelector('input[name="directive_path"]').value.trim();
+        const kind = row.querySelector('select[name="directive_kind"]').value.trim();
+        if (!path || !kind) {
+          return null;
+        }
+        const directive = { path, kind };
+        const params = collectDirectiveParams(row);
+        Object.keys(params).forEach(k => {
+          directive[k] = params[k];
+        });
+        return directive;
+      }).filter(Boolean);
+    }
+
+    function syncConfigPreview() {
+      configPreview.textContent = JSON.stringify({ directives: getDirectivesFromUI() }, null, 2);
+      renderCodeSnippet();
+    }
+
+    function setDirectiveInputState() {
+      const enabled = useDirectives.checked;
+      directivePanel.style.display = enabled ? '' : 'none';
+      addDirectiveBtn.disabled = !enabled;
+      directiveTable.querySelectorAll('input,select,textarea,button').forEach(el => {
+        if (el.classList.contains('directive-remove')) {
+          el.disabled = !enabled;
+          return;
+        }
+        if (el.name && (el.name.startsWith('directive_') || el.hasAttribute('data-param-key'))) {
+          el.disabled = !enabled;
+        }
+      });
+      syncConfigPreview();
+    }
+
+    function addDefaultDirectiveIfNeeded() {
+      if (directiveTable.children.length === 0) {
+        createDirectiveRow({ path: '', kind: directiveDefinitions[0]?.kind || 'fixed' });
+      }
+    }
+
+    useDirectives?.addEventListener('change', () => {
+      if (useDirectives.checked) {
+        addDefaultDirectiveIfNeeded();
+      }
+      setDirectiveInputState();
+    });
+
+    addDirectiveBtn?.addEventListener('click', () => {
+      createDirectiveRow({ path: '', kind: directiveDefinitions[0]?.kind || 'fixed' });
+      setDirectiveInputState();
+    });
+
     document.getElementById('add-override')?.addEventListener('click', function () {
       const row = document.createElement('div');
       row.className = 'field-grid cols-3';
@@ -144,6 +503,225 @@
         </select>
         <input name="override_value" placeholder="value" class="input" />`;
       document.getElementById('override-table').appendChild(row);
+    });
+
+    function collectOverridesFromUI() {
+      const paths = [...document.querySelectorAll('input[name="override_path"]')];
+      const types = [...document.querySelectorAll('select[name="override_type"]')];
+      const values = [...document.querySelectorAll('input[name="override_value"]')];
+      const count = Math.max(paths.length, types.length, values.length);
+      const out = [];
+      for (let i = 0; i < count; i++) {
+        const path = (paths[i]?.value || '').trim();
+        const type = (types[i]?.value || '').trim();
+        const value = values[i]?.value || '';
+        if (!path || !type) {
+          continue;
+        }
+        out.push({ path, type, value });
+      }
+      return out;
+    }
+
+    function currentGenerateBody(countOverride) {
+      const strict = form.querySelector('input[name="strict"]')?.checked !== false;
+      const countValue = Number.parseInt(form.querySelector('input[name="count"]')?.value || '1', 10);
+      const seedValue = Number.parseInt(form.querySelector('input[name="seed"]')?.value || '12345', 10);
+      const saveEnabled = form.querySelector('input[name="save"]')?.checked === true;
+      const body = {
+        specId: form.querySelector('input[name="specId"]')?.value || '',
+        operationId: form.querySelector('input[name="operationId"]')?.value || '',
+        method: form.querySelector('input[name="method"]')?.value || '',
+        path: form.querySelector('input[name="path"]')?.value || '',
+        contentType: form.querySelector('input[name="contentType"]')?.value || 'application/json',
+        count: Math.max(1, Math.min(100, Number.isNaN(countValue) ? 1 : countValue)),
+        seed: Number.isNaN(seedValue) ? 12345 : seedValue,
+        strict: strict,
+        locale: form.querySelector('input[name="locale"]')?.value || 'en-AU',
+        save: saveEnabled,
+        directives: getDirectivesFromUI(),
+        overrides: collectOverridesFromUI()
+      };
+      if (typeof countOverride === 'number') {
+        body.count = countOverride;
+      }
+      return body;
+    }
+
+    function codeSnippets(body) {
+      const endpoint = `${window.location.origin}/api/v1/generate`;
+      const jsonBody = JSON.stringify(body, null, 2);
+      const jsonBodyLiteral = JSON.stringify(jsonBody);
+      const mapPretty = JSON.stringify(body, null, 2);
+
+      return {
+        curl: [
+          `curl -sS -X POST ${endpoint} \\`,
+          `  -H 'Content-Type: application/json' \\`,
+          `  --data-binary @- <<'JSON'`,
+          jsonBody,
+          `JSON`
+        ].join('\n'),
+        node: [
+          `const endpoint = ${JSON.stringify(endpoint)};`,
+          `const payload = ${mapPretty};`,
+          ``,
+          `const res = await fetch(endpoint, {`,
+          `  method: 'POST',`,
+          `  headers: { 'Content-Type': 'application/json' },`,
+          `  body: JSON.stringify(payload)`,
+          `});`,
+          `const data = await res.json();`,
+          `console.log(res.status, data);`
+        ].join('\n'),
+        restassured: [
+          `import io.restassured.RestAssured;`,
+          `import io.restassured.response.Response;`,
+          ``,
+          `String endpoint = ${JSON.stringify(endpoint)};`,
+          `String body = ${jsonBodyLiteral};`,
+          ``,
+          `Response response = RestAssured.given()`,
+          `  .contentType("application/json")`,
+          `  .body(body)`,
+          `  .post(endpoint);`,
+          ``,
+          `System.out.println(response.getStatusCode());`,
+          `System.out.println(response.asPrettyString());`
+        ].join('\n'),
+        go: [
+          `package main`,
+          ``,
+          `import (`,
+          `  "bytes"`,
+          `  "fmt"`,
+          `  "io"`,
+          `  "net/http"`,
+          `)`,
+          ``,
+          `func main() {`,
+          `  endpoint := ${JSON.stringify(endpoint)}`,
+          `  payload := []byte(${jsonBodyLiteral})`,
+          ``,
+          `  req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(payload))`,
+          `  if err != nil { panic(err) }`,
+          `  req.Header.Set("Content-Type", "application/json")`,
+          ``,
+          `  resp, err := http.DefaultClient.Do(req)`,
+          `  if err != nil { panic(err) }`,
+          `  defer resp.Body.Close()`,
+          ``,
+          `  b, _ := io.ReadAll(resp.Body)`,
+          `  fmt.Println(resp.StatusCode)`,
+          `  fmt.Println(string(b))`,
+          `}`
+        ].join('\n'),
+        xhr: [
+          `const endpoint = ${JSON.stringify(endpoint)};`,
+          `const payload = ${mapPretty};`,
+          ``,
+          `const xhr = new XMLHttpRequest();`,
+          `xhr.open('POST', endpoint);`,
+          `xhr.setRequestHeader('Content-Type', 'application/json');`,
+          `xhr.onload = function () {`,
+          `  console.log(xhr.status, xhr.responseText);`,
+          `};`,
+          `xhr.onerror = function () {`,
+          `  console.error('Request failed');`,
+          `};`,
+          `xhr.send(JSON.stringify(payload));`
+        ].join('\n')
+      };
+    }
+
+    function renderCodeSnippet() {
+      if (!codeSample || !codeLanguage) {
+        return;
+      }
+      const body = currentGenerateBody();
+      const snippets = codeSnippets(body);
+      const selected = codeLanguage.value || 'curl';
+      codeSample.textContent = snippets[selected] || snippets.curl;
+    }
+
+    function hidePreviewMessages() {
+      ['preview-status', 'preview-error', 'preview-warnings', 'preview-payload'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.style.display = 'none';
+          if (id !== 'preview-payload') {
+            el.textContent = '';
+          }
+        }
+      });
+    }
+
+    async function generatePreview() {
+      hidePreviewMessages();
+      const body = currentGenerateBody(1);
+      body.save = false;
+
+      try {
+        const response = await fetch('/api/v1/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          const err = document.getElementById('preview-error');
+          err.style.display = '';
+          err.textContent = data.error || 'Preview request failed';
+          return;
+        }
+
+        const status = document.getElementById('preview-status');
+        status.style.display = '';
+        status.textContent = 'Validation: valid (schema-conformant)';
+
+        const warnings = [];
+        if (Array.isArray(data.warnings)) warnings.push(...data.warnings);
+        if (data.meta && Array.isArray(data.meta.directiveWarnings)) warnings.push(...data.meta.directiveWarnings);
+        if (warnings.length > 0) {
+          const warnEl = document.getElementById('preview-warnings');
+          warnEl.style.display = '';
+          warnEl.innerHTML = warnings.map(w => `<div>${w}</div>`).join('');
+        }
+
+        if (Array.isArray(data.payloads) && data.payloads.length > 0) {
+          const payload = document.getElementById('preview-payload');
+          payload.style.display = '';
+          payload.textContent = data.payloads[0];
+        }
+      } catch (err) {
+        const errorBox = document.getElementById('preview-error');
+        errorBox.style.display = '';
+        errorBox.textContent = err?.message || 'Preview request failed';
+      }
+    }
+
+    previewBtn?.addEventListener('click', generatePreview);
+    showCodeBtn?.addEventListener('click', () => {
+      if (!codePanel) {
+        return;
+      }
+      const hidden = codePanel.style.display === 'none';
+      codePanel.style.display = hidden ? '' : 'none';
+      if (hidden) {
+        renderCodeSnippet();
+      }
+    });
+    codeLanguage?.addEventListener('change', renderCodeSnippet);
+    copyCodeBtn?.addEventListener('click', async () => {
+      if (!codeSample) {
+        return;
+      }
+      await navigator.clipboard.writeText(codeSample.innerText || codeSample.textContent || '');
+    });
+
+    form?.addEventListener('submit', () => {
+      directiveTable.querySelectorAll('.panel').forEach(row => syncDirectiveRow(row));
+      setDirectiveInputState();
     });
 
     function payloadText(id) {
@@ -173,6 +751,15 @@
       a.click();
       URL.revokeObjectURL(a.href);
     }
+
+    if (Array.isArray(initialDirectives) && initialDirectives.length > 0) {
+      initialDirectives.forEach(d => createDirectiveRow(d));
+    }
+    if (useDirectives.checked && directiveTable.children.length === 0) {
+      addDefaultDirectiveIfNeeded();
+    }
+    setDirectiveInputState();
+    renderCodeSnippet();
   </script>
 </body>
 </html>
