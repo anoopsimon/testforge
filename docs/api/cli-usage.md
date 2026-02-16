@@ -1,5 +1,28 @@
 # CLI Usage (cURL)
 
+## Before code examples: get `specId` and `operationId`
+
+You must configure/import a spec first.
+
+### Option A (recommended): use UI setup
+
+1. Open `http://localhost:8089`
+2. Import your spec (Upload/Paste/URL)
+3. Open operation selector
+4. Copy:
+   - `specId` (from URL/query or API)
+   - `operationId` (from operation row)
+
+### Option B: use API only
+
+```bash
+# list configured specs
+curl -sS http://localhost:8089/api/v1/specs
+
+# list operations for one spec
+curl -sS http://localhost:8089/api/v1/specs/<SPEC_ID>/operations
+```
+
 ## Step 1: Import a spec
 
 ```bash
@@ -15,7 +38,15 @@ JSON
 
 Capture `specId` from response.
 
-## Step 2: Generate payloads
+## Step 2: Find operation id (if needed)
+
+```bash
+curl -sS http://localhost:8089/api/v1/specs/<SPEC_ID>/operations
+```
+
+Pick an operation that supports JSON request body, for example `createCustomer`.
+
+## Step 3: Generate payloads
 
 ```bash
 curl -sS -X POST http://localhost:8089/api/v1/generate \

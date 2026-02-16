@@ -1,5 +1,17 @@
 # Node.js Example
 
+Before running this, do first-time setup in UI (`http://localhost:8089`) and capture:
+
+- `specId` from imported spec
+- `operationId` from operations list
+
+API-only lookup alternative:
+
+```bash
+curl -sS http://localhost:8089/api/v1/specs
+curl -sS http://localhost:8089/api/v1/specs/<SPEC_ID>/operations
+```
+
 ```js
 const endpoint = 'http://localhost:8089/api/v1/generate';
 

@@ -1,5 +1,17 @@
 # Java Example (Rest Assured)
 
+Before running this, do first-time setup in UI (`http://localhost:8089`) and capture:
+
+- `specId` from imported spec
+- `operationId` from operations list
+
+API-only lookup alternative:
+
+```bash
+curl -sS http://localhost:8089/api/v1/specs
+curl -sS http://localhost:8089/api/v1/specs/<SPEC_ID>/operations
+```
+
 ```java
 import io.restassured.RestAssured;
 import io.restassured.response.Response;
