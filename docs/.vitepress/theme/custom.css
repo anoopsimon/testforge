@@ -1,0 +1,14 @@
+:root {
+  --vp-c-brand-1: #0f766e;
+  --vp-c-brand-2: #0b5f58;
+  --vp-c-brand-3: #0a514c;
+}
+
+.VPHome .image-src {
+  border-radius: 14px;
+}
+
+img.ui-shot {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+}
