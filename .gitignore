@@ -4,6 +4,8 @@ bin/
 *.out
 docs/node_modules/
 docs/out/
+docs/.vitepress/dist/
+docs/.vitepress/cache/
 
 # Runtime data
 data/*.db
