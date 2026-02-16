@@ -4,6 +4,7 @@ bin/
 *.out
 docs/node_modules/
 docs/out/
+docs/.next/
 docs/.vitepress/dist/
 docs/.vitepress/cache/
 
